@@ -1,6 +1,10 @@
 // @ts-check
 
 import { setTimeout } from 'node:timers/promises'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import fsPromises from 'node:fs/promises'
+import Path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import OError from '@overleaf/o-error'
 import logger from '@overleaf/logger'
@@ -34,6 +38,7 @@ import Features from '../../infrastructure/Features.mjs'
 import { z, zz, parseReq } from '../../infrastructure/Validation.mjs'
 /** @type {any} */
 import ProjectAuditLogHandler from '../Project/ProjectAuditLogHandler.mjs'
+import { killProcessTree } from '../../../../../../libraries/desktop-runtime/process.mjs'
 
 /**
  * @typedef {import('express').Request} Request
@@ -127,6 +132,94 @@ async function requestBlob(method, req, res) {
       throw err
     }
   }
+}
+
+const EPSTOPDF_TIMEOUT_MS = 40 * 1000
+
+/**
+ * Converts an EPS blob to PDF with the TeX distribution's epstopdf, the same
+ * converter LaTeX uses at compile time, so the preview matches the output.
+ * Each request converts again; the browser caches the result by blob hash.
+ * If very large EPS files make repeated conversions slow, cache by hash on disk.
+ * @param {Request} req
+ * @param {Response} res
+ */
+async function getBlobAsPdf(req, res) {
+  const { params } = parseReq(req, requestBlobSchema)
+  const { project_id: projectId, hash } = params
+  const etag = `${hash}-pdf`
+  if (req.get('If-None-Match') === etag) {
+    setBlobCacheHeaders(res, etag)
+    return res.status(304).end()
+  }
+
+  let stream
+  try {
+    ;({ stream } = await HistoryManager.promises.requestBlobWithProjectId(
+      projectId,
+      hash
+    ))
+  } catch (/** @type {any} */ err) {
+    if (err instanceof Errors.NotFoundError) return res.status(404).end()
+    throw err
+  }
+
+  const dir = await fsPromises.mkdtemp(
+    Path.join(settings.path.dumpFolder, 'eps-')
+  )
+  try {
+    await pipeline(stream, fs.createWriteStream(Path.join(dir, 'input.eps')))
+    const { code, output } = await runEpsToPdf(dir)
+    if (code !== 0) {
+      logger.warn({ projectId, hash, code, output }, 'epstopdf failed')
+      return res.status(422).end()
+    }
+    res.setHeader('Content-Type', 'application/pdf')
+    setBlobCacheHeaders(res, etag)
+    try {
+      await pipeline(fs.createReadStream(Path.join(dir, 'output.pdf')), res)
+    } catch (/** @type {any} */ err) {
+      if (!isPrematureClose(err)) throw err
+    }
+  } finally {
+    await fsPromises
+      .rm(dir, { recursive: true, force: true, maxRetries: 3 })
+      .catch(err => logger.warn({ err, dir }, 'EPS preview cleanup failed'))
+  }
+}
+
+/**
+ * @param {string} dir contains input.eps; output.pdf is written next to it
+ * @returns {Promise<{code: number | null, output: string}>}
+ */
+function runEpsToPdf(dir) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn('epstopdf', ['--outfile=output.pdf', 'input.eps'], {
+      cwd: dir,
+      detached: process.platform !== 'win32',
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let output = ''
+    proc.stdout.setEncoding('utf8').on('data', data => (output += data))
+    proc.stderr.setEncoding('utf8').on('data', data => (output += data))
+    // epstopdf runs Ghostscript as a child process, so kill the whole tree.
+    const timer = globalThis.setTimeout(() => {
+      try {
+        killProcessTree(proc.pid)
+      } catch (err) {
+        logger.warn({ err, dir }, 'could not stop epstopdf')
+      }
+    }, EPSTOPDF_TIMEOUT_MS)
+    proc.once('error', err => {
+      clearTimeout(timer)
+      reject(err)
+    })
+    proc.once('close', code => {
+      clearTimeout(timer)
+      resolve({ code, output })
+    })
+  })
 }
 
 /**
@@ -920,6 +1013,7 @@ function isPrematureClose(err) {
 export default {
   getBlob: expressify(getBlob),
   headBlob: expressify(headBlob),
+  getBlobAsPdf: expressify(getBlobAsPdf),
   proxyToHistoryApi: expressify(proxyToHistoryApi),
   proxyToHistoryApiAndInjectUserDetails: expressify(
     proxyToHistoryApiAndInjectUserDetails

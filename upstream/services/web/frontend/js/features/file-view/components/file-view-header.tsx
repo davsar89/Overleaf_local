@@ -1,4 +1,4 @@
-import { useState, type ElementType } from 'react'
+import { useState, type ElementType, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
 import { formatTime, relativeDate } from '../../utils/format-date'
@@ -45,9 +45,13 @@ function shortenedUrl(url: string) {
 
 type FileViewHeaderProps = {
   file: BinaryFile
+  children?: ReactNode
 }
 
-export default function FileViewHeader({ file }: FileViewHeaderProps) {
+export default function FileViewHeader({
+  file,
+  children,
+}: FileViewHeaderProps) {
   const { projectId } = useProjectContext()
   const { fileTreeReadOnly } = useFileTreeData()
   const { t } = useTranslation()
@@ -87,6 +91,7 @@ export default function FileViewHeader({ file }: FileViewHeaderProps) {
           <MaterialIcon type="download" className="align-middle" />{' '}
           <span>{t('download')}</span>
         </OLButton>
+        {children}
       </div>
       {file.linkedFileData &&
         tprFileViewNotOriginalImporter.map(

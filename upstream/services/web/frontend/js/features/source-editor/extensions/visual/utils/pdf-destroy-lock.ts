@@ -24,3 +24,6 @@ export class PdfDestroyLock {
     return task
   }
 }
+
+// Shared by every PDF.js user (graphics widgets, file view), since they share the worker
+export const pdfDestroyLock = new PdfDestroyLock()

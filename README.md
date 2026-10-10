@@ -31,6 +31,9 @@ The app uses original leaf-and-page artwork; the installer adds a download badge
 `scripts/make-icons.ps1` regenerates both icons using Windows drawing APIs.
 **New Project > Example Project** includes EPS, PDF and PNG images and the LaTeX
 that displays them. Their original drawing source is `test/fixtures/image-source.tex`.
+Opening a PNG, JPEG, GIF, PDF or EPS file previews it with zoom buttons, fit to
+page and Ctrl+wheel/pinch zoom. EPS is converted for the preview by the bundled
+`epstopdf`, the same converter LaTeX uses, so it shows the figure as compiled.
 
 The public endpoint is `http://localhost:8784`. All services bind to loopback;
 internal services use `127.0.0.3`. Only one native instance can use these ports.

@@ -45,6 +45,13 @@ function apply(webRouter, privateApiRouter) {
     AuthorizationMiddleware.ensureUserCanReadProject,
     HistoryController.getBlob
   )
+  webRouter.get(
+    '/project/:project_id/blob/:hash/pdf',
+    RateLimiterMiddleware.rateLimit(rateLimiters.getProjectBlob),
+    AsyncLocalStorage.middleware,
+    AuthorizationMiddleware.ensureUserCanReadProject,
+    HistoryController.getBlobAsPdf
+  )
 
   // History diffs
 
