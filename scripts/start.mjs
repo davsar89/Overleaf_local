@@ -98,9 +98,11 @@ async function waitExit(child,ms=15000){
     child.once('exit',done)
   })
 }
-async function shutdown(code=0) {
-  if(!startupFinished){cancelStartup=true;const copy=children.get('tex-setup');if(copy?.exitCode===null)copy.kill();return}
-  if(stopping)return;stopping=true
+// reply(status, message) answers a stop request once saving has succeeded or was refused.
+async function shutdown(code=0,reply=()=>{}) {
+  if(!startupFinished){cancelStartup=true;const copy=children.get('tex-setup');if(copy?.exitCode===null)copy.kill();reply(202,'Cancelling startup.');return}
+  if(stopping){reply(202,'Already stopping.');return}
+  stopping=true
   const stopStarted=performance.now()
   console.log('Saving documents and stopping Overleaf...')
   progress(1,'Saving your work','Finishing document and history updates before closing.','shutdown')
@@ -113,15 +115,20 @@ async function shutdown(code=0) {
     stopping=false
     console.error('Shutdown cancelled: '+error.message)
     if(process.connected)process.send({type:'shutdown-error',message:error.message})
+    reply(409,'Shutdown cancelled: '+error.message)
     return false
   }
   console.log(`[timing] saved: ${Math.round(performance.now()-stopStarted)} ms`)
+  reply(200,'Saved; stopping services.')
   control?.close()
   progress(2,'Stopping the editor','Your changes are saved. Closing the editor services.','shutdown')
   const services=[...children].filter(([,child])=>child.connected)
   for(const [,child] of services)child.send({type:'desktop-command',command:'commit',id:0})
   try{await Promise.all(services.map(([,child])=>waitExit(child)))}catch(error){console.error(error.message);code=1}
   progress(3,'Closing local storage','Finishing database shutdown. This window will close automatically.','shutdown')
+  // The frontend watcher is stateless and never exits by itself; waiting on it only adds a forced kill.
+  const webpack=children.get('webpack')
+  if(webpack?.exitCode===null) spawnSync('taskkill.exe',['/PID',String(webpack.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'})
   // Editor services have drained; the stateless proxy need not wait on idle browsers.
   if(children.has('nginx')) spawnSync(binary('nginx'),['-p','./','-c','nginx.conf','-s','stop'],{cwd:path.join(profile,'nginx'),windowsHide:true})
   if(children.has('redis')) spawnSync(binary('redisCli'),['-h',host,'SHUTDOWN'],{windowsHide:true})
@@ -192,9 +199,9 @@ try {
   if(cancelStartup)throw new Error('Startup cancelled')
   ready=true;startupFinished=true;timing('workspace');console.log(`READY ${url} ; logs: ${logdir}`)
   const controlToken=crypto.randomBytes(32).toString('hex')
-  control=http.createServer((req,res)=>{if(req.method!=='POST'||req.url!=='/stop'||req.headers.authorization!==`Bearer ${controlToken}`){res.writeHead(403).end();return}res.end('stopping');shutdown()})
+  control=http.createServer((req,res)=>{if(req.method!=='POST'||req.url!=='/stop'||req.headers.authorization!==`Bearer ${controlToken}`){res.writeHead(403).end();return}shutdown(0,(status,message)=>res.writeHead(status).end(message))})
   await new Promise(resolve=>control.listen(0,'127.0.0.1',resolve))
-  fs.writeFileSync(path.join(profile,'control.json'),JSON.stringify({port:control.address().port,token:controlToken}))
+  fs.writeFileSync(path.join(profile,'control.json'),JSON.stringify({port:control.address().port,token:controlToken,pid:process.pid}))
   process.send?.({type:'ready',url,logs:logdir})
   if(process.argv.includes('--watch')){
     const webRequire=createRequire(path.join(upstream,'services/web/package.json'))

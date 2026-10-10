@@ -2,6 +2,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 const profile=path.resolve(process.env.OVERLEAF_DESKTOP_PROFILE || (process.argv.includes('--dev')?'.dev-profile':path.join(process.env.LOCALAPPDATA,'LocalOverleafDesktop')))
 const control=JSON.parse(fs.readFileSync(path.join(profile,'control.json')))
+// The launcher answers once documents are saved, or refuses (409) and keeps running.
 const response=await fetch(`http://127.0.0.1:${control.port}/stop`,{method:'POST',headers:{authorization:`Bearer ${control.token}`}})
-if(!response.ok)throw new Error('Shutdown request failed: '+response.status)
-console.log('Saving and stopping Overleaf.')
+const message=await response.text()
+if(!response.ok)throw new Error(message||'Shutdown request failed: '+response.status)
+console.log(message)
+// Wait for the launcher to exit, so a restart finds its ports and databases free.
+const alive=pid=>{try{process.kill(pid,0);return true}catch(error){return error.code==='EPERM'}}
+const deadline=Date.now()+120000
+while(control.pid&&alive(control.pid)){
+  if(Date.now()>deadline)throw new Error(`Overleaf (PID ${control.pid}) is still stopping after 120 s; see its logs`)
+  await new Promise(resolve=>setTimeout(resolve,250))
+}
+console.log('Stopped.')
