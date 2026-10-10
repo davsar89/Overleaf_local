@@ -174,3 +174,13 @@ Installed release verification and cleanup, 10 October 2026:
   fixed list of build-cache/test folders. Windows PowerShell preview passed;
   active-app protection refused cleanup while Electron was running. Source,
   runtimes, release installers and the installed workspace are preserved.
+
+Final native close-button retest, 10 October 2026:
+
+- The user opened the installed 0.1.1 app. Clicking its top-right close button
+  opened the confirmation; No and Escape each dismissed it and kept the workspace
+  open. Clicking Yes closed the app. Independent Windows checks found no remaining
+  application processes, windows or listeners on the application's loopback ports.
+- The installed desktop source matches the committed source. A close-button
+  failure was not reproduced. The earlier cleanup warning occurred while the
+  verification instance was still open after interrupted automation.
