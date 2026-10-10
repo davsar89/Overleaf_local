@@ -1,0 +1,78 @@
+const { app, BrowserWindow, Menu, shell, dialog } = require('electron')
+const { fork } = require('node:child_process')
+const path = require('node:path')
+const fs = require('node:fs')
+const profile = process.env.OVERLEAF_DESKTOP_PROFILE || (app.isPackaged ? path.join(process.env.LOCALAPPDATA,'LocalOverleafDesktop') : path.join(__dirname,'.dev-profile'))
+app.setPath('userData',path.join(profile,'electron'))
+fs.mkdirSync(path.join(profile,'logs'),{recursive:true})
+const log = message => fs.appendFileSync(path.join(profile,'logs/desktop.log'),new Date().toISOString()+' '+message+'\n')
+let server, window, closingWindow, showProgress, root, quitting = false
+if (!app.requestSingleInstanceLock()) app.quit()
+app.on('second-instance', () => { if (window) { window.show(); window.focus() } })
+app.whenReady().then(() => {
+  root = app.isPackaged ? path.join(process.resourcesPath,'server') : __dirname
+  const runtime = require(path.join(root,'config/runtime.json'))
+  Menu.setApplicationMenu(null)
+  window = new BrowserWindow({width:1450,height:980,title:'Local Overleaf Desktop',backgroundColor:'#f3f7f4',icon:path.join(root,'config/app.ico'),webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}})
+  window.on('close', event => {
+    if (!server || server.exitCode !== null) return
+    event.preventDefault()
+    if (quitting) return
+    const answer = dialog.showMessageBoxSync(window, {
+      type:'question', title:'Quit Local Overleaf Desktop',
+      message:'Are you sure you want to quit?',
+      buttons:['Yes','No'], defaultId:1, cancelId:1, noLink:true
+    })
+    if (answer === 0) app.quit()
+  })
+  window.webContents.on('did-finish-load',()=>log('Loaded '+window.webContents.getURL()))
+  window.webContents.on('did-fail-load',(_event,code,description,url)=>log(`Load failed ${code}: ${description}: ${url}`))
+  window.webContents.on('render-process-gone',(_event,details)=>log('Renderer stopped: '+JSON.stringify(details)))
+  // Fragment updates keep the splash sandboxed, with no preload or renderer IPC.
+  showProgress = message => (closingWindow || window).loadFile(path.join(root,'config/startup.html'),{hash:JSON.stringify(message)}).catch(error=>{if(error.code!=='ERR_ABORTED')log('Status screen: '+error.message)})
+  showProgress({step:1,title:'Preparing your workspace',detail:'Checking your local environment.'})
+  server = fork(path.join(root,'scripts/start.mjs'), app.isPackaged ? [] : ['--dev',...(process.argv.includes('--watch')?['--watch']:[])], {
+    execPath:path.join(root,'runtime',runtime.node), windowsHide:true, stdio:['ignore','pipe','pipe','ipc']
+  })
+  let diagnostic = ''
+  for (const stream of [server.stdout,server.stderr]) stream.on('data', data => { diagnostic=(diagnostic+data).slice(-12000); log(data.toString().trim()) })
+  server.on('message', message => {
+    if(message.type==='shutdown-error'){
+      quitting=false
+      closingWindow?.destroy();closingWindow=undefined
+      window.show();window.focus()
+      dialog.showMessageBox(window,{type:'error',title:'Your workspace is still open',message:'Saving could not be confirmed. Nothing has been force-closed.',detail:message.message,buttons:['Retry','Keep open'],defaultId:1,cancelId:1,noLink:true}).then(({response})=>{if(response===0)app.quit()})
+      return
+    }
+    if (message.type === 'progress') {
+      if(message.mode==='shutdown'&&!quitting)showClosing()
+      if(!quitting || message.mode==='shutdown')showProgress(message)
+      return
+    }
+    if (quitting) return
+    if (message.type !== 'ready') return
+    window.webContents.setWindowOpenHandler(({url}) => {
+      if (new URL(url).origin === new URL(message.url).origin) return {action:'allow'}
+      if (/^https?:/.test(url)) shell.openExternal(url)
+      return {action:'deny'}
+    })
+    window.webContents.on('will-navigate',(event,url)=>{ if(new URL(url).origin!==new URL(message.url).origin){ event.preventDefault(); if(/^https?:/.test(url)) shell.openExternal(url) } })
+    window.loadURL(message.url)
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'Application',submenu:[{label:'Open in Chrome/browser',click:()=>shell.openExternal(message.url)},{label:'Open logs',click:()=>shell.openPath(message.logs)},{type:'separator'},{role:'quit'}]},{label:'Edit',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},{label:'View',submenu:[{role:'reload'},{role:'toggleDevTools'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'}]}]))
+  })
+  server.on('exit',(code)=>{if(code)dialog.showErrorBox('Overleaf stopped',diagnostic || `Backend exited with code ${code}`);app.quit()})
+}).catch(error=>{dialog.showErrorBox('Unable to start Overleaf',error.stack);app.quit()})
+app.on('window-all-closed',()=>app.quit())
+function showClosing(){
+  quitting=true
+  // Keep the editor alive to finish sending changes; the modal prevents new edits.
+  closingWindow = new BrowserWindow({parent:window,modal:true,width:620,height:540,frame:false,resizable:false,closable:false,backgroundColor:'#f3f7f4',webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}})
+  closingWindow.setMenu(null)
+  closingWindow.on('close',event=>{if(server.exitCode===null)event.preventDefault()})
+  showProgress({mode:'shutdown',step:1,title:'Saving your work',detail:'Finishing document and history updates before closing.'})
+}
+app.on('before-quit',event=>{
+  if(quitting || !server || server.exitCode!==null) return
+  event.preventDefault();showClosing()
+  server.send('shutdown')
+})

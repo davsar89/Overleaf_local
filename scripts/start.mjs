@@ -1,0 +1,209 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import net from 'node:net'
+import http from 'node:http'
+import crypto from 'node:crypto'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { spawn, fork, spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import {command,prepareShutdown} from '../upstream/libraries/desktop-runtime/lifecycle.mjs'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const runtime = JSON.parse(fs.readFileSync(path.join(root,'config/runtime.json')))
+const upstream = path.join(root,'upstream')
+const dev = process.argv.includes('--dev')
+const profile = path.resolve(process.env.OVERLEAF_DESKTOP_PROFILE || (dev ? path.join(root,'.dev-profile') : path.join(process.env.LOCALAPPDATA || process.env.HOME,'LocalOverleafDesktop')))
+const host = runtime.host, port = Number(process.env.OVERLEAF_DESKTOP_PORT || runtime.port)
+const url = `http://localhost:${port}`
+const binary = key => path.join(root,'runtime',runtime[key])
+const dirs = ['mongo','redis','logs','nginx/logs','nginx/temp','data/compiles','data/output','data/cache','data/user_files','data/template_files','data/history/overleaf-project-blobs','data/history/overleaf-global-blobs','data/history/overleaf-chunks','data/history/overleaf-zips','tmp/uploads','tmp/dumpFolder','tmp/projectHistories']
+for(const dir of dirs) fs.mkdirSync(path.join(profile,dir),{recursive:true})
+const logdir = path.join(profile,'logs'), children = new Map()
+let stopping = false, ready = false, cancelStartup = false, startupFinished = false
+const started=performance.now()
+let phaseStarted=started
+const timing=label=>{const now=performance.now();console.log(`[timing] ${label}: ${Math.round(now-phaseStarted)} ms; total ${Math.round(now-started)} ms`);phaseStarted=now}
+let control
+const secretsPath = path.join(profile,'secrets.json')
+if(!fs.existsSync(secretsPath)) fs.writeFileSync(secretsPath,JSON.stringify(Object.fromEntries(['api','history','session','jwt','invite'].map(key=>[key,crypto.randomBytes(32).toString('hex')]))),{flag:'wx',mode:0o600})
+const secrets = JSON.parse(fs.readFileSync(secretsPath))
+const tex = dev ? path.join(root,'runtime/tex') : path.join(profile,'tex')
+const texPreparing=path.join(profile,'tex-preparing')
+const texNeedsPrepare=fs.existsSync(texPreparing)||!fs.existsSync(path.join(tex,'texmfs/install/miktex/bin/x64'))
+const texbin = path.join(tex,'texmfs/install/miktex/bin/x64')
+const forward = p => p.replaceAll('\\','/')
+const env = {...process.env, NODE_ENV:'production', OVERLEAF_CONFIG:path.join(root,'config/overleaf.cjs'),
+  OVERLEAF_DESKTOP_WATCH:process.argv.includes('--watch')?'1':'0',
+  OVERLEAF_SOURCE:upstream, OVERLEAF_DESKTOP_PROFILE:profile, OVERLEAF_INTERNAL_HOST:host,
+  WEB_API_PORT:String(runtime.webPort),
+  OVERLEAF_MONGO_URL:`mongodb://${host}:27017/sharelatex?replicaSet=overleaf`,
+  OVERLEAF_REDIS_HOST:host, REDIS_HOST:host, OVERLEAF_REDIS_PORT:'6379', REDIS_PORT:'6379',
+  OVERLEAF_SITE_URL:url, OVERLEAF_APP_NAME:'Local Overleaf Desktop', LISTEN_ADDRESS:host,
+  ALLOWED_ORIGINS:`${url},http://127.0.0.1:${port}`, BLOCK_CROSS_ORIGIN_REQUESTS:'true',
+  WEB_API_USER:'overleaf', WEB_API_PASSWORD:secrets.api, STAGING_PASSWORD:secrets.history,
+  V1_HISTORY_PASSWORD:secrets.history, CRYPTO_RANDOM:secrets.session, OT_JWT_AUTH_KEY:secrets.jwt,
+  OVERLEAF_INVITE_TOKEN_SECRET:secrets.invite, EMAIL_CONFIRMATION_DISABLED:'true',
+  V1_HISTORY_URL:`http://${host}:3100/api`, OVERLEAF_HISTORY_BACKEND:'fs', OVERLEAF_FILESTORE_BACKEND:'fs',
+  EXTERNAL_AUTH:'none', GIT_BRIDGE_ENABLED:'false', ENABLE_CONVERSIONS:'true',
+  SITE_MAINTENANCE_FILE:path.join(profile,'site_status'), CONVERTER:path.join(texbin,'pdftocairo.exe'),
+  ENABLED_LINKED_FILE_TYPES:'project_file,project_output_file',
+  NODE_OPTIONS:'', LANG:'C', LC_ALL:'C', LC_CTYPE:'C',
+  PATH:[texbin,path.dirname(binary('perl')),path.join(root,'runtime/perl/c/bin'),path.dirname(binary('node')),process.env.SystemRoot+'/System32'].join(path.delimiter),
+  NODE_CONFIG:JSON.stringify({persistor:{backend:'fs',useSubdirectories:true},mongo:{uri:`mongodb://${host}:27017/sharelatex?replicaSet=overleaf`},blobStore:{globalBucket:forward(path.join(profile,'data/history/overleaf-global-blobs')),projectBucket:forward(path.join(profile,'data/history/overleaf-project-blobs'))},chunkStore:{bucket:forward(path.join(profile,'data/history/overleaf-chunks'))},zipStore:{bucket:forward(path.join(profile,'data/history/overleaf-zips'))}})
+}
+delete env.FONTCONFIG_FILE
+delete env.FONTCONFIG_PATH
+for(const name of ['CHAT','CLSI','DOCSTORE','DOCUMENT_UPDATER','DOCUPDATER','FILESTORE','HISTORY_V1','NOTIFICATIONS','PROJECT_HISTORY','REALTIME','WEB','WEB_API']) env[`${name}_HOST`]=host
+const nodeFlags = ['--require',path.join(upstream,'.pnp.cjs'),'--import',pathToFileURL(path.join(upstream,'.pnp.register.mjs')).href]
+const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms))
+async function waitPort(address,port,timeout=60000) {
+  const deadline=Date.now()+timeout
+  while(Date.now()<deadline) {
+    if(cancelStartup&&!startupFinished)throw new Error('Startup cancelled')
+    if(await new Promise(resolve=>{const s=net.connect({host:address,port});s.setTimeout(500);s.once('connect',()=>{s.destroy();resolve(true)});s.once('error',()=>resolve(false));s.once('timeout',()=>{s.destroy();resolve(false)})})) return
+    await sleep(300)
+  }
+  throw new Error(`Service did not listen at ${address}:${port}. See ${logdir}`)
+}
+async function requireFree(address,port) {
+  await new Promise((resolve,reject)=>{const s=net.createServer();s.once('error',()=>reject(new Error(`Port ${address}:${port} is occupied; close the other instance first.`)));s.listen(port,address,()=>s.close(resolve))})
+}
+function launch(name,exe,args,extra={}) {
+  if(cancelStartup&&!startupFinished)throw new Error('Startup cancelled')
+  const out=fs.openSync(path.join(logdir,`${name}.log`),'a')
+  const child=spawn(exe,args,{cwd:upstream,env,windowsHide:true,stdio:['ignore',out,out],...extra})
+  fs.closeSync(out); children.set(name,child)
+  child.on('error',error=>{console.error(name,error);if(!stopping) shutdown(1)})
+  child.on('exit',(code)=>{if(ready&&!stopping){console.error(`${name} exited (${code})`);if(name!=='webpack')shutdown(1)}})
+  return child
+}
+function nodeService(name,entry,extra={}) {
+  const out=fs.openSync(path.join(logdir,`${name}.log`),'a')
+  const inspector=process.env.OVERLEAF_INSPECT===name?['--inspect=127.0.0.1:9230']:[]
+  const child=launch(name,binary('node'),[...inspector,...nodeFlags,'--import',pathToFileURL(path.join(root,'scripts/service.mjs')).href,path.join(upstream,entry)],{env:{...env,OVERLEAF_DESKTOP_SERVICE:name,...extra},stdio:['ignore',out,out,'ipc']})
+  fs.closeSync(out)
+  return child
+}
+async function runNode(name,entry,args=[],cwd=upstream) {
+  const child=launch(name,binary('node'),[...nodeFlags,entry,...args],{cwd})
+  const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve)})
+  children.delete(name)
+  if(code!==0) throw new Error(`${name} failed (${code}); see ${path.join(logdir,name+'.log')}`)
+}
+async function waitExit(child,ms=15000){
+  if(child.exitCode!==null||child.signalCode!==null)return
+  await new Promise((resolve,reject)=>{
+    const done=()=>{clearTimeout(timer);resolve()}
+    const timer=setTimeout(()=>{child.off('exit',done);reject(new Error(`Process ${child.pid} did not exit`))},ms)
+    child.once('exit',done)
+  })
+}
+async function shutdown(code=0) {
+  if(!startupFinished){cancelStartup=true;const copy=children.get('tex-setup');if(copy?.exitCode===null)copy.kill();return}
+  if(stopping)return;stopping=true
+  const stopStarted=performance.now()
+  console.log('Saving documents and stopping Overleaf...')
+  progress(1,'Saving your work','Finishing document and history updates before closing.','shutdown')
+  try{
+    if(ready){
+      await prepareShutdown((name,action)=>command(children.get(name),action))
+      fs.writeFileSync(env.SITE_MAINTENANCE_FILE,'closed')
+    }
+  }catch(error){
+    stopping=false
+    console.error('Shutdown cancelled: '+error.message)
+    if(process.connected)process.send({type:'shutdown-error',message:error.message})
+    return false
+  }
+  console.log(`[timing] saved: ${Math.round(performance.now()-stopStarted)} ms`)
+  control?.close()
+  progress(2,'Stopping the editor','Your changes are saved. Closing the editor services.','shutdown')
+  const services=[...children].filter(([,child])=>child.connected)
+  for(const [,child] of services)child.send({type:'desktop-command',command:'commit',id:0})
+  try{await Promise.all(services.map(([,child])=>waitExit(child)))}catch(error){console.error(error.message);code=1}
+  progress(3,'Closing local storage','Finishing database shutdown. This window will close automatically.','shutdown')
+  // Editor services have drained; the stateless proxy need not wait on idle browsers.
+  if(children.has('nginx')) spawnSync(binary('nginx'),['-p','./','-c','nginx.conf','-s','stop'],{cwd:path.join(profile,'nginx'),windowsHide:true})
+  if(children.has('redis')) spawnSync(binary('redisCli'),['-h',host,'SHUTDOWN'],{windowsHide:true})
+  if(children.has('mongo')) {try{await runNode('mongo-stop',path.join(root,'scripts/database.mjs'),['stop'])}catch{code=1}}
+  for(const [name,child] of children) {
+    try{await waitExit(child,5000)}catch(error){console.error(name,error.message);code=1}
+    // Force-stop only non-database helpers after saving has succeeded.
+    if(child.exitCode===null&&child.signalCode===null&&!['mongo','redis'].includes(name))spawnSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'})
+  }
+  console.log(`[timing] shutdown complete: ${Math.round(performance.now()-stopStarted)} ms`)
+  console.log('Stopped.'); process.exit(code)
+}
+process.on('SIGINT',()=>shutdown());process.on('SIGTERM',()=>shutdown());process.on('message',m=>{if(m==='shutdown')shutdown()})
+process.on('disconnect',()=>shutdown()) // Electron crash/forced close: still flush and stop services.
+
+function progress(step,title,detail,mode='startup'){console.log(title);if(process.connected)process.send({type:'progress',mode,step,title,detail})}
+try {
+  progress(1,'Preparing LaTeX',texNeedsPrepare?'Setting up your bundled LaTeX tools. First launch can take a little longer.':'Checking your LaTeX tools and font cache.')
+  for(const p of [27017,6379,runtime.webPort,3010,3013,3016,3003,3009,3100,3042,3054,3026,8080])await requireFree(host,p)
+  await requireFree('127.0.0.1',port)
+  if(texNeedsPrepare){
+    console.log('Preparing the private LaTeX installation...')
+    fs.writeFileSync(texPreparing,'Incomplete seed copy; retry before using this TeX installation.')
+    if(process.platform==='win32'){
+      const copy=launch('tex-setup',path.join(process.env.SystemRoot,'System32/robocopy.exe'),[path.join(root,'runtime/tex'),tex,'/E','/MT:8','/R:0','/W:0','/NFL','/NDL','/NP'])
+      const result=await new Promise((resolve,reject)=>{copy.once('error',reject);copy.once('exit',resolve)})
+      children.delete('tex-setup')
+      if(cancelStartup)throw new Error('Startup cancelled')
+      if(result===null||result>=8)throw new Error('Could not prepare LaTeX; see tex-setup.log')
+    }else fs.cpSync(path.join(root,'runtime/tex'),tex,{recursive:true})
+  }
+  if(!fs.existsSync(path.join(tex,'texmfs/config/fontconfig/config/fonts.conf'))){
+    console.log('Preparing local font maps and caches...')
+    for(const [exe,args] of [['miktex.exe',['fontmaps','configure']],['fc-cache.exe',['-f']]]){
+      const cache=spawnSync(path.join(texbin,exe),args,{env,windowsHide:true,encoding:'utf8',timeout:180000})
+      if(cache.error||cache.status!==0)throw cache.error||new Error(cache.stderr)
+    }
+  }
+  if(fs.existsSync(texPreparing))fs.unlinkSync(texPreparing)
+  fs.writeFileSync(env.SITE_MAINTENANCE_FILE,'')
+  timing('environment')
+  progress(2,'Opening local storage','Connecting to your saved projects and document history.')
+  launch('mongo',binary('mongo'),['--bind_ip',host,'--port','27017','--dbpath',path.join(profile,'mongo'),'--replSet','overleaf'])
+  launch('redis',binary('redis'),['--bind',host,'--port','6379','--dir',forward(path.join(profile,'redis')),'--appendonly','yes','--appendfsync','always'])
+  await Promise.all([waitPort(host,27017),waitPort(host,6379)])
+  await runNode('mongo-init',path.join(root,'scripts/database.mjs'),['init'])
+  timing('databases')
+  progress(3,'Preparing your projects','Making sure your workspace is ready for this version.')
+  createRequire(import.meta.url)(path.join(upstream,'.pnp.cjs')).setup()
+  const require=createRequire(path.join(upstream,'tools/migrations/package.json'))
+  const east=require.resolve('east/bin/east')
+  await runNode('migrations',path.join(root,'scripts/service.mjs'),[east,'--es-modules','--adapter',pathToFileURL(path.join(upstream,'tools/migrations/lib/adapter.mjs')).href,'migrate','-t','server-ce'],path.join(upstream,'tools/migrations'))
+  timing('migrations')
+  progress(4,'Starting the editor','Getting editing, PDF compilation and history ready.')
+  const services=[['chat','app.js'],['clsi','app.js'],['docstore','app.js'],['document-updater','app.js'],['filestore','app.js'],['history-v1','app.js'],['notifications','app.ts'],['project-history','app.js'],['real-time','app.js']]
+  for(const [name,entry] of services)nodeService(name,`services/${name}/${entry}`,name==='history-v1'?{NODE_CONFIG_DIR:path.join(upstream,'services/history-v1/config')}:{})
+  nodeService('web','services/web/app.mjs',{ENABLED_SERVICES:'web,api',WEB_PORT:String(runtime.webPort)})
+  await Promise.all([runtime.webPort,3010,3013,3016,3003,3009,3100,3042,3054,3026].map(p=>waitPort(host,p)))
+  timing('services')
+  progress(5,'Opening your workspace','Almost there. Checking the connection to your editor.')
+  const nginx=fs.readFileSync(path.join(root,'config/nginx.conf'),'utf8').replaceAll('@HOST@',host).replaceAll('@PORT@',String(port)).replaceAll('@WEB_PORT@',String(runtime.webPort)).replaceAll('@PUBLIC@',forward(path.join(upstream,'services/web/public'))).replaceAll('@OUTPUT@',forward(path.join(profile,'data/output'))).replaceAll('@MIME@',forward(path.join(path.dirname(binary('nginx')),'conf/mime.types')))
+  fs.writeFileSync(path.join(profile,'nginx/nginx.conf'),nginx)
+  // Nginx's Windows argv is ANSI; relative ASCII arguments preserve Unicode cwd.
+  launch('nginx',binary('nginx'),['-p','./','-c','nginx.conf'],{cwd:path.join(profile,'nginx')})
+  await waitPort('127.0.0.1',port)
+  const response=await fetch(url+'/project');if(!response.ok)throw new Error(`Workspace returned HTTP ${response.status}`)
+  await response.body.cancel()
+  if(cancelStartup)throw new Error('Startup cancelled')
+  ready=true;startupFinished=true;timing('workspace');console.log(`READY ${url} ; logs: ${logdir}`)
+  const controlToken=crypto.randomBytes(32).toString('hex')
+  control=http.createServer((req,res)=>{if(req.method!=='POST'||req.url!=='/stop'||req.headers.authorization!==`Bearer ${controlToken}`){res.writeHead(403).end();return}res.end('stopping');shutdown()})
+  await new Promise(resolve=>control.listen(0,'127.0.0.1',resolve))
+  fs.writeFileSync(path.join(profile,'control.json'),JSON.stringify({port:control.address().port,token:controlToken}))
+  process.send?.({type:'ready',url,logs:logdir})
+  if(process.argv.includes('--watch')){
+    const webRequire=createRequire(path.join(upstream,'services/web/package.json'))
+    launch('webpack',binary('node'),[...nodeFlags,webRequire.resolve('webpack-cli/bin/cli.js'),'--config','webpack.config.desktop.cjs','--watch'],{cwd:path.join(upstream,'services/web')})
+    console.log('Watching frontend sources. Reload Chrome after a successful rebuild; source maps are enabled.')
+  }
+  if(process.argv.includes('--browser')) {
+    const candidates=[process.env.PROGRAMFILES,process.env['PROGRAMFILES(X86)'],process.env.LOCALAPPDATA].filter(Boolean).map(p=>path.join(p,'Google/Chrome/Application/chrome.exe'))
+    const chrome=candidates.find(p=>fs.existsSync(p))
+    if(chrome)spawn(chrome,[url],{windowsHide:true,detached:true,stdio:'ignore'}).unref()
+  }
+} catch(error) {startupFinished=true;if(!cancelStartup)console.error(error.stack);await shutdown(cancelStartup?0:1)}

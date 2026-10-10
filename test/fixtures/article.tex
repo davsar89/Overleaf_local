@@ -1,0 +1,11 @@
+\documentclass{article}
+\usepackage{amsmath,mathtools,bm,siunitx,geometry,hyperref,cleveref,microtype,booktabs,multirow,caption,subcaption,enumitem}
+\usepackage{tikz,pgfplots}
+\pgfplotsset{compat=1.18}
+\begin{document}
+\section{Native Windows scientific document}
+\begin{equation}\label{eq:energy} E^2=p^2c^2+m^2c^4.\end{equation}
+\Cref{eq:energy} gives $E=mc^2$ at rest. A length is \qty{3}{\metre}.
+\begin{tabular}{lr}\toprule Input & Square\\\midrule 2&4\\3&9\\\bottomrule\end{tabular}
+\begin{tikzpicture}\begin{axis}[width=7cm,height=4cm]\addplot[domain=0:2,samples=12]{x^2};\end{axis}\end{tikzpicture}
+\end{document}

@@ -1,0 +1,38 @@
+[
+  {
+    "file": "node.zip",
+    "url": "https://nodejs.org/dist/v24.20.0/node-v24.20.0-win-x64.zip",
+    "destination": "node",
+    "sha256": "6cac9ffbca8f6a47091e4b5c772e0606049c3871cb67d900c0cedde630e545ba"
+  },
+  {
+    "file": "mongo.zip",
+    "url": "https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-8.0.32.zip",
+    "destination": "mongo",
+    "sha256": "5a0675fdec49b544cd5d374ad50a9a594cf5b3278b5ace658aa51cbb4df17177"
+  },
+  {
+    "file": "redis.zip",
+    "url": "https://github.com/redis-windows/redis-windows/releases/download/7.4.11/Redis-7.4.11-Windows-x64-cygwin.zip",
+    "destination": "redis",
+    "sha256": "835999942bbef27e2b01f4a36955522cf19fff6511e67bbfe3fee322f6586705"
+  },
+  {
+    "file": "nginx.zip",
+    "url": "https://nginx.org/download/nginx-1.31.6.zip",
+    "destination": "nginx",
+    "sha256": "bb65edcfc22a2214a4afaac59f038f560c02b98d4b49c5dca1206d3cc5d631c9"
+  },
+  {
+    "file": "perl.zip",
+    "url": "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54231_64bit/strawberry-perl-5.42.3.1-64bit-portable.zip",
+    "destination": "perl",
+    "sha256": "6a081a811781c30aca51dbc036afd93092af91e3297901f02c17043795a10690"
+  },
+  {
+    "file": "miktexsetup.zip",
+    "url": "https://miktex.org/download/win/miktexsetup-x64.zip",
+    "destination": "miktexsetup",
+    "sha256": "0571e90f6d94353089b4f189fd82a532f9fe559a388c7e7f1102b14b3c1ae27d"
+  }
+]

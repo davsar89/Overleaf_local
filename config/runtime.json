@@ -1,0 +1,12 @@
+{
+  "overleafVersion":"6.3.0",
+  "host":"127.0.0.3",
+  "port":8784,
+  "webPort":4000,
+  "node":"node/node-v24.20.0-win-x64/node.exe",
+  "mongo":"mongo/mongodb-win32-x86_64-windows-8.0.32/bin/mongod.exe",
+  "redis":"redis/Redis-7.4.11-Windows-x64-cygwin/redis-server.exe",
+  "redisCli":"redis/Redis-7.4.11-Windows-x64-cygwin/redis-cli.exe",
+  "nginx":"nginx/nginx-1.31.6/nginx.exe",
+  "perl":"perl/perl/bin/perl.exe"
+}

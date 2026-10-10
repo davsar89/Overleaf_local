@@ -1,0 +1,17 @@
+% Original source for the three images bundled with New Project > Example Project.
+% Compile with pdfLaTeX; pdftops -eps and pdftocairo -png produce the other formats.
+\documentclass{article}
+\usepackage[paperwidth=60mm,paperheight=40mm,margin=4mm]{geometry}
+\usepackage{tikz}
+\pagestyle{empty}
+\begin{document}
+\noindent
+\begin{tikzpicture}[x=1.3cm,y=1.1cm,every node/.style={font=\scriptsize}]
+\draw[gray!25] (0,0) grid[xstep=1,ystep=1] (3,2);
+\draw[->] (0,0) -- (3.15,0) node[below left]{Sample};
+\draw[->] (0,0) -- (0,2.15) node[right]{Value};
+\draw[blue!70!black,thick] (0.3,0.3) -- (1.3,1.2) -- (2.7,1.7);
+\foreach \x/\y in {0.3/0.3,1.3/1.2,2.7/1.7}
+  \fill[green!50!black] (\x,\y) circle (2pt);
+\end{tikzpicture}
+\end{document}

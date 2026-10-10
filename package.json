@@ -1,0 +1,37 @@
+{
+  "name": "local-overleaf-desktop",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Overleaf Community Edition running locally on Windows",
+  "author": "Local Overleaf Desktop contributors",
+  "license": "AGPL-3.0-only",
+  "main": "desktop.cjs",
+  "scripts": {
+    "dev:browser": "node scripts/start.mjs --dev --browser --watch",
+    "dev:desktop": "electron . --dev --watch",
+    "test": "node --test test/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "stage": "node scripts/stage.mjs",
+    "build:frontend": "node scripts/build-frontend.mjs",
+    "pack": "npm run stage && electron-builder --win --dir",
+    "dist": "npm run stage && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "44.7.0",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "org.localoverleaf.desktop",
+    "productName": "Local Overleaf Desktop",
+    "files": ["desktop.cjs", "package.json"],
+    "extraResources": [
+      {"from":"staged/server","to":"server"},
+      {"from":"THIRD-PARTY-NOTICES.md","to":"THIRD-PARTY-NOTICES.md"},
+      {"from":"LICENSE","to":"LICENSE"},
+      {"from":"README.md","to":"README.md"},
+      {"from":"VALIDATION.md","to":"VALIDATION.md"}
+    ],
+    "win": {"target":[{"target":"nsis","arch":["x64"]}],"signExecutable":false,"icon":"config/app.ico"},
+    "nsis": {"oneClick":false,"perMachine":false,"allowToChangeInstallationDirectory":true,"deleteAppDataOnUninstall":false,"include":"config/installer.nsh","installerIcon":"config/installer.ico","uninstallerIcon":"config/app.ico"}
+  }
+}

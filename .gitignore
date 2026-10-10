@@ -1,0 +1,14 @@
+downloads/
+runtime/
+node_modules/
+.dev-profile/
+dist/
+staged/
+upstream/.yarn/cache/
+upstream/.yarn/unplugged/
+upstream/.yarn/install-state.gz
+upstream/.pnp.cjs
+upstream/.pnp.loader.mjs
+upstream/.pnp.data.json
+upstream/**/.cache/
+*.log
