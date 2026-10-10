@@ -77,11 +77,14 @@ function loadManifestFromWebpackDevServer(done = function () {}) {
     })
 }
 const IN_CI = process.env.NODE_ENV === 'test'
-function getWebpackAssets(entrypoint, section) {
+function reloadWatchedWebpackManifest() {
   if (process.env.OVERLEAF_DESKTOP_WATCH === '1') {
     try { webpackManifest = JSON.parse(fs.readFileSync(new URL('../../../public/manifest.json', import.meta.url), 'utf8')) }
     catch { /* Keep the previous manifest while webpack writes its replacement. */ }
   }
+}
+function getWebpackAssets(entrypoint, section) {
+  reloadWatchedWebpackManifest()
   if (IN_CI) {
     // Emit an empty list of entries in CI.
     return []
@@ -182,6 +185,7 @@ export default async function (webRouter, privateApiRouter, publicApiRouter) {
     res.locals.moment = moment
 
     res.locals.buildStylesheetPath = function (cssFileName) {
+      reloadWatchedWebpackManifest()
       return staticFilesBase + webpackManifest[cssFileName]
     }
 
