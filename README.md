@@ -78,7 +78,7 @@ It returns once documents are saved and every service has exited, so the ports
 are free for a restart. If an open editor has not confirmed its edits, it
 reports why and leaves the workspace running; reload that tab and retry.
 
-Application menu commands open the browser and logs. Electron's renderer has
+Press Alt to show the application menu, which opens the browser and logs. Electron's renderer has
 Node integration disabled, context isolation and sandboxing enabled. The editor
 uses ordinary HTTP/WebSockets and has no Electron dependency.
 

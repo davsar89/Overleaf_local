@@ -13,7 +13,8 @@ app.whenReady().then(() => {
   root = app.isPackaged ? path.join(process.resourcesPath,'server') : __dirname
   const runtime = require(path.join(root,'config/runtime.json'))
   Menu.setApplicationMenu(null)
-  window = new BrowserWindow({width:1450,height:980,title:'Local Overleaf Desktop',backgroundColor:'#f3f7f4',icon:path.join(root,'config/app.ico'),webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}})
+  // The editor has its own menu bar; Alt shows this one (browser, logs), and its shortcuts work while hidden.
+  window = new BrowserWindow({width:1450,height:980,title:'Local Overleaf Desktop',backgroundColor:'#f4f5f6',autoHideMenuBar:true,icon:path.join(root,'config/app.ico'),webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}})
   window.on('close', event => {
     if (!server || server.exitCode !== null) return
     event.preventDefault()
@@ -66,7 +67,8 @@ app.on('window-all-closed',()=>app.quit())
 function showClosing(){
   quitting=true
   // Keep the editor alive to finish sending changes; the modal prevents new edits.
-  closingWindow = new BrowserWindow({parent:window,modal:true,width:620,height:540,frame:false,resizable:false,closable:false,backgroundColor:'#f3f7f4',webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}})
+  // Exactly the status card's size (config/startup.html), so the window is the card.
+  closingWindow = new BrowserWindow({parent:window,modal:true,width:480,height:312,frame:false,resizable:false,closable:false,backgroundColor:'#ffffff',webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}})
   closingWindow.setMenu(null)
   closingWindow.on('close',event=>{if(server.exitCode===null)event.preventDefault()})
   showProgress({mode:'shutdown',step:1,title:'Saving your work',detail:'Finishing document and history updates before closing.'})
