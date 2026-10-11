@@ -182,7 +182,11 @@ export default class PDFJSWrapper {
   }
 
   // get the page and offset of a click event
-  clickPosition(event: MouseEvent, canvas: HTMLCanvasElement, page: number) {
+  clickPosition(
+    event: MouseEvent,
+    canvas: HTMLCanvasElement | null,
+    page: number
+  ) {
     if (!canvas) {
       return
     }

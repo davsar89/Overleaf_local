@@ -16,10 +16,38 @@ import usePresentationMode from '../hooks/use-presentation-mode'
 import useMouseWheelZoom from '../hooks/use-mouse-wheel-zoom'
 import { PDFJS } from '../util/pdf-js'
 import { PDFFile } from '@ol-types/compile'
+import PdfContextMenu from './pdf-context-menu'
+import { wordAt } from '../util/word-at'
 
 type PdfJsViewerProps = {
   url: string
   pdfFile: PDFFile
+}
+
+type ClickPosition = NonNullable<ReturnType<PDFJSWrapper['clickPosition']>>
+
+// useSynctex turns this event into a jump to the matching source line
+function syncToPosition(position: ClickPosition, selectText?: string) {
+  window.dispatchEvent(
+    new CustomEvent('synctex:sync-to-position', {
+      detail: { position, selectText },
+    })
+  )
+}
+
+// The text-layer word under the pointer, standing in for the word a
+// double-click would have selected.
+function wordAtPoint(x: number, y: number) {
+  const caret = document.caretPositionFromPoint(x, y)
+  const node = caret?.offsetNode
+  if (
+    !caret ||
+    node?.nodeType !== Node.TEXT_NODE ||
+    !node.parentElement?.closest('.textLayer')
+  ) {
+    return undefined
+  }
+  return wordAt(node.textContent ?? '', caret.offset)
 }
 
 function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
@@ -265,14 +293,7 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
             )
 
             if (clickPosition) {
-              window.dispatchEvent(
-                new CustomEvent('synctex:sync-to-position', {
-                  detail: {
-                    position: clickPosition,
-                    selectText: window.getSelection()?.toString(),
-                  },
-                })
-              )
+              syncToPosition(clickPosition, window.getSelection()?.toString())
             }
           }
 
@@ -285,6 +306,61 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
         pdfJsWrapper.eventBus.off('textlayerrendered', handleTextlayerrendered)
     }
   }, [pdfJsWrapper])
+
+  // right-click menu: "Go to code location" for the clicked point
+  const [contextMenu, setContextMenu] = useState<{
+    left: number
+    top: number
+    position: ClickPosition
+    selectText?: string
+  } | null>(null)
+  const closeContextMenu = useCallback(() => setContextMenu(null), [])
+
+  const handleContextMenu = useCallback(
+    (event: React.MouseEvent) => {
+      // Shift+right-click keeps the browser's own menu, as in the file tree
+      if (!pdfJsWrapper || event.shiftKey) {
+        return
+      }
+      const pageElement = (event.target as Element).closest<HTMLElement>(
+        '.page[data-page-number]'
+      )
+      const position =
+        pageElement &&
+        pdfJsWrapper.clickPosition(
+          event.nativeEvent,
+          pageElement.querySelector('canvas'),
+          Number(pageElement.dataset.pageNumber) - 1
+        )
+      if (!position) {
+        return // between pages, or the page is not drawn yet
+      }
+      event.preventDefault()
+      // client coordinates: the menu is position: fixed
+      setContextMenu({
+        left: event.clientX,
+        top: event.clientY,
+        position,
+        selectText: wordAtPoint(event.clientX, event.clientY),
+      })
+    },
+    [pdfJsWrapper]
+  )
+
+  // scrolling moves the PDF out from under the menu
+  useEffect(() => {
+    if (!contextMenu || !pdfJsWrapper) {
+      return
+    }
+    const container = pdfJsWrapper.container
+    container.addEventListener('scroll', closeContextMenu, { once: true })
+    return () => container.removeEventListener('scroll', closeContextMenu)
+  }, [contextMenu, pdfJsWrapper, closeContextMenu])
+
+  // a new compile replaces the PDF the menu points into
+  useEffect(() => {
+    setContextMenu(null)
+  }, [url])
 
   const positionRef = useRef(position)
   useEffect(() => {
@@ -519,9 +595,22 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
         tabIndex={0}
         role="tabpanel"
         data-testid="pdfjs-viewer-inner"
+        onContextMenu={handleContextMenu}
       >
         <div className="pdfViewer" />
       </div>
+      {contextMenu && (
+        <PdfContextMenu
+          // remount per right-click, so focus handling starts afresh
+          key={`${contextMenu.left},${contextMenu.top}`}
+          left={contextMenu.left}
+          top={contextMenu.top}
+          onGoToCode={() =>
+            syncToPosition(contextMenu.position, contextMenu.selectText)
+          }
+          onClose={closeContextMenu}
+        />
+      )}
       {toolbarInfoLoaded && (
         <PdfViewerControlsToolbar
           requestPresentationMode={requestPresentationMode}

@@ -132,6 +132,7 @@ node scripts/check-tex.mjs
 node scripts/check-cancellation.mjs
 node scripts/check-tex.mjs --images-only
 node scripts/check-example.mjs
+npx electron scripts/check-pdf-views.mjs
 ```
 
 The HTTP check imports a synthetic multi-file project, tests sessions/CSRF and
@@ -143,6 +144,9 @@ an accent, disables installation and points the repository to an unavailable
 loopback address. It does not disable the computer's network adapters.
 The example check creates one "Local images example" project, verifies all three
 image files are exported, then compiles it through the running application's API.
+The PDF views check drives a visible Electron window with real mouse input: right-click
+"Go to code location" in the compiled PDF (and Shift, Escape, scroll, double-click),
+plus the file view's PDF scale and on-screen-only drawing at high zoom.
 `npm test` also checks close confirmation and the NSIS same-version guard; the
 Windows NSIS check uses the compiler downloaded by electron-builder.
 
