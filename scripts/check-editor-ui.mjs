@@ -4,7 +4,9 @@
 // - latexindent: right-click, Format menu and Shift+Alt+F format the file or
 //   the selected lines with the bundled latexindent, and one Ctrl+Z undoes it;
 // - file view: a PDF's 100% is its printed size, and at high zoom only pages
-//   on screen hold a bitmap.
+//   on screen hold a bitmap;
+// - Tools menu: Change template switches main.tex to AGU live and reverts it,
+//   Publication units estimates PU; the window title names no online editor.
 // Start the dev server first (node scripts/start.mjs --dev), then run:
 //   npx electron scripts/check-editor-ui.mjs
 import fs from 'node:fs'
@@ -195,6 +197,51 @@ async function checkFileView(){
   pass('scrolling to the end draws the last page and releases the first')
 }
 
+async function checkTools(){
+  const title=await js('document.title')
+  // earlier runs leave projects of the same name, so uploads get a " (n)" suffix
+  assert.match(title,/^Editor UI check(?: \(\d+\))? - Local Overleaf Desktop$/);assert.equal(win.getTitle(),title)
+  pass(`window title: "${title}"`)
+  const menus=await js(`[...document.querySelectorAll('.ide-redesign-toolbar-menu-bar button')].map(b=>b.textContent.trim())`)
+  assert.deepEqual(menus.slice(menus.indexOf('Format'),menus.indexOf('Format')+3),['Format','Tools','Help'],JSON.stringify(menus))
+  pass('the Tools menu sits between Format and Help')
+  const openTool=async item=>{await clickText('.ide-redesign-toolbar-menu-bar button','Tools');await clickText('.dropdown-menu.show .dropdown-item',item)}
+  const editorStarts=start=>until(`the editor to start with ${start}`,`${editorText}.startsWith(${JSON.stringify(start)})`,15000)
+  const noPopup=async()=>{await sleep(1000);assert(!(await js(`document.body.innerText.includes('Document updated externally')`)),'no "updated externally" popup')}
+  // React keeps a select's value in state: set it the way a user's choice does
+  const choose=(select,value)=>js(`(()=>{const s=document.querySelector(${JSON.stringify(select)});Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,${JSON.stringify(value)});s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+
+  await openTool('Change template')
+  await until('the template dialog',`document.querySelector('#journal-template-modal')?.innerText.includes('main.tex · Standard article')`,15000)
+  await choose('#journal-template-journal','Geophysical Research Letters')
+  await clickText('#journal-template-modal button','Switch template')
+  await until('"Template changed"',`document.querySelector('#journal-template-modal')?.innerText.includes('Template changed')`,30000)
+  // this main.tex has no \section, so its text would sit under the inserted summary heading
+  assert(await js(`document.querySelector('#journal-template-modal').innerText.includes('no section heading')`),'the heading warning is shown')
+  await editorStarts('\\documentclass[draft]{agujournal2019}')
+  await noPopup()
+  await until('agujournal2019.cls in the file tree',`[...document.querySelectorAll('.file-tree *')].some(e=>e.textContent==='agujournal2019.cls')`,15000)
+  pass('Tools > Change template > AGU journal (GRL) rewrites the open file live, with no popup')
+  await clickText('#journal-template-modal button','Close');await sleep(500)
+
+  await openTool('Publication units (AGU)')
+  const units=await until('the PU estimate',`(()=>{const m=document.querySelector('#publication-units-modal');const total=[...(m?.querySelectorAll('tr')??[])].find(r=>r.innerText.startsWith('Total'));return total&&{total:total.innerText,target:m.querySelector('#publication-units-target').value,text:m.innerText}})()`,30000)
+  assert.equal(units.target,'grl');assert.match(units.total,/\d+\.\d\d PU/);assert.match(units.text,/Within the 12 PU limit/)
+  pass(`Tools > Publication units (AGU): ${units.total.replace(/\s+/g,' ')} for the GRL target, within its 12 PU limit`)
+  await clickText('#publication-units-modal button','Close');await sleep(500)
+
+  await openTool('Change template')
+  await until('the last change',`document.querySelector('#journal-template-modal')?.innerText.includes('Last change: Standard article → AGU journal (Geophysical Research Letters)')`,15000)
+  await clickText('#journal-template-modal button','Revert')
+  await until('the revert warning',`document.querySelector('#journal-template-modal')?.innerText.includes('History keeps every version')`,5000)
+  await clickText('#journal-template-modal .btn-danger','Revert')
+  await until('"Reverted"',`document.querySelector('#journal-template-modal')?.innerText.includes('Reverted: Standard article → AGU journal')`,30000)
+  await until('the original text',`${editorText}===${JSON.stringify(tex)}`,15000)
+  await noPopup()
+  pass('Revert restores the exact text from before the switch')
+  await clickText('#journal-template-modal button','Close')
+}
+
 app.whenReady().then(async()=>{
   let code=0
   try{
@@ -220,6 +267,9 @@ app.whenReady().then(async()=>{
     await checkContextMenu()
     await checkLatexindent()
     await checkFileView()
+    // back to main.tex, the file the template tools act on
+    const mainTex=await textPoint('.file-tree *','main.tex');mouse(mainTex.x,mainTex.y)
+    await checkTools()
     console.log(`All editor UI checks passed (project ${created.project_id})`)
   }catch(error){
     code=1;console.error('FAIL '+(error.stack||error))

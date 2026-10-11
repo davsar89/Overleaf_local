@@ -2,14 +2,24 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
+import {convertDocument} from '../upstream/services/web/app/src/Features/JournalTemplates/JournalTemplateConverter.mjs'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 const bin=path.join(process.env.OVERLEAF_TEX_ROOT||path.join(root,'runtime/tex'),'texmfs/install/miktex/bin/x64')
 const work=path.join(root,'.dev-profile','tex checks é')
 fs.mkdirSync(work,{recursive:true});fs.cpSync(path.join(root,'test/fixtures'),work,{recursive:true})
 fs.cpSync(path.join(root,'upstream/services/web/app/templates/project_files/example-project-sp'),path.join(work,'images'),{recursive:true})
+// The template switcher's output for the biblatex fixture: AGU (GRL), then back to article.
+const switched=path.join(work,'agu-switch')
+fs.cpSync(path.join(root,'upstream/services/web/app/templates/journal-templates/agu'),switched,{recursive:true})
+fs.copyFileSync(path.join(root,'test/fixtures/references.bib'),path.join(switched,'references.bib'))
+// With hyperref and a table: agujournal2019 compiles them only with the fixes the switch adds.
+const source=fs.readFileSync(path.join(root,'test/fixtures/bibliography.tex'),'utf8').replace('\\begin{document}','\\usepackage{hyperref}\n\\begin{document}').replace('\\printbibliography','\\begin{tabular}{lc}a&1\\\\\\hline\\end{tabular}\n\\printbibliography')
+const agu=convertDocument(source,{template:'agu',journal:'Geophysical Research Letters'}).text
+fs.writeFileSync(path.join(switched,'main.tex'),agu)
+fs.writeFileSync(path.join(switched,'article.tex'),convertDocument(agu,{template:'article'}).text)
 const env={...process.env,LANG:'C',LC_ALL:'C',LC_CTYPE:'C',MIKTEX_REPOSITORY:process.argv.includes('--prime')?'':'http://127.0.0.1:9',PATH:[bin,path.join(root,'runtime/perl/perl/bin'),path.join(root,'runtime/perl/c/bin'),process.env.SystemRoot+'/System32'].join(';')}
 const results=[]
-for(const [name,engine,mode] of [['article','pdflatex','-pdf'],['slides','pdflatex','-pdf'],['bibliography','pdflatex','-pdf'],['unicode','xelatex','-xelatex'],['unicode','lualatex','-lualatex'],['images/main','pdflatex','-pdf'],['images/main','xelatex','-xelatex'],['images/main','lualatex','-lualatex']].filter(x=>(!process.argv.includes('--unicode-only')||x[0]==='unicode')&&(!process.argv.includes('--images-only')||x[0]==='images/main'))){
+for(const [name,engine,mode] of [['article','pdflatex','-pdf'],['slides','pdflatex','-pdf'],['bibliography','pdflatex','-pdf'],['agu-switch/main','pdflatex','-pdf'],['agu-switch/article','pdflatex','-pdf'],['unicode','xelatex','-xelatex'],['unicode','lualatex','-lualatex'],['images/main','pdflatex','-pdf'],['images/main','xelatex','-xelatex'],['images/main','lualatex','-lualatex']].filter(x=>(!process.argv.includes('--unicode-only')||x[0]==='unicode')&&(!process.argv.includes('--images-only')||x[0]==='images/main'))){
  const out=fs.openSync(path.join(work,`${name}-${engine}.transcript`),'w')
  const installer=process.argv.includes('--prime')?'--enable-installer':'--disable-installer'
  if(name==='images/main')fs.rmSync(path.join(work,'images/sample-eps-eps-converted-to.pdf'),{force:true})

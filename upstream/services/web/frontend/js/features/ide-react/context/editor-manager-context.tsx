@@ -287,7 +287,8 @@ export const EditorManagerProvider: FC<React.PropsWithChildren> = ({
         }
         if (
           update.meta.type === 'external' &&
-          update.meta.source === 'git-bridge'
+          (update.meta.source === 'git-bridge' ||
+            update.meta.source === 'journal-template')
         ) {
           return
         }

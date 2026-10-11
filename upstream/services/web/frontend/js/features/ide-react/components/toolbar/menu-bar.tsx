@@ -19,6 +19,8 @@ import CommandDropdown, {
 import { useRailContext } from '../../context/rail-context'
 import useIsNetworkStalled from '@/features/ide-react/hooks/use-is-network-stalled'
 import WordCountModal from '@/features/word-count-modal/components/word-count-modal'
+import JournalTemplateModal from '@/features/journal-tools/components/journal-template-modal'
+import PublicationUnitsModal from '@/features/journal-tools/components/publication-units-modal'
 import { isSplitTestEnabled } from '@/utils/splitTestUtils'
 import { useDetachCompileContext as useCompileContext } from '@/shared/context/detach-compile-context'
 import { useProjectSettingsContext } from '@/features/ide-settings/context/project-settings-context'
@@ -47,6 +49,10 @@ export const ToolbarMenuBar = () => {
   const isDisabledDueToNetworkStall = useIsNetworkStalled()
   const [showWordCountModal, setShowWordCountModal] = useState(false)
   const [showCloneProjectModal, setShowCloneProjectModal] = useState(false)
+  const [showJournalTemplateModal, setShowJournalTemplateModal] =
+    useState(false)
+  const [showPublicationUnitsModal, setShowPublicationUnitsModal] =
+    useState(false)
   const openProject = useOpenProject()
 
   const anonymous = getMeta('ol-anonymous')
@@ -81,6 +87,23 @@ export const ToolbarMenuBar = () => {
           setShowCloneProjectModal(true)
         },
         id: 'copy_project',
+      },
+      {
+        type: 'command',
+        label: t('change_template'),
+        disabled: isDisabledDueToNetworkStall,
+        handler: () => {
+          setShowJournalTemplateModal(true)
+        },
+        id: 'journal_template',
+      },
+      {
+        type: 'command',
+        label: t('publication_units_agu'),
+        handler: () => {
+          setShowPublicationUnitsModal(true)
+        },
+        id: 'publication_units',
       },
     ],
     [t, setView, view, wordCountEnabled, anonymous, isDisabledDueToNetworkStall]
@@ -204,6 +227,16 @@ export const ToolbarMenuBar = () => {
     [t]
   )
 
+  const toolsMenuStructure: MenuStructure = useMemo(
+    () => [
+      {
+        id: 'tools-journal',
+        children: ['journal_template', 'publication_units'],
+      },
+    ],
+    []
+  )
+
   const pdfControlsMenuSectionStructure: MenuSectionStructure = useMemo(
     () => ({
       title: t('pdf_preview'),
@@ -322,6 +355,11 @@ export const ToolbarMenuBar = () => {
           title={t('format')}
           id="format"
         />
+        <CommandDropdown
+          menu={toolsMenuStructure}
+          title={t('tools')}
+          id="tools"
+        />
         <MenuBarDropdown
           title={t('help')}
           id="help"
@@ -356,6 +394,14 @@ export const ToolbarMenuBar = () => {
       <WordCountModal
         show={showWordCountModal}
         handleHide={() => setShowWordCountModal(false)}
+      />
+      <JournalTemplateModal
+        show={showJournalTemplateModal}
+        handleHide={() => setShowJournalTemplateModal(false)}
+      />
+      <PublicationUnitsModal
+        show={showPublicationUnitsModal}
+        handleHide={() => setShowPublicationUnitsModal(false)}
       />
       <EditorCloneProjectModalWrapper
         show={showCloneProjectModal}

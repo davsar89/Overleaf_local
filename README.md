@@ -37,6 +37,27 @@ page and Ctrl+wheel/pinch zoom. EPS is converted for the preview by the bundled
 To format LaTeX, right-click the code or open **Format** and choose **Format document
 (latexindent)**, or press Shift+Alt+F. With text selected it formats only those lines.
 It uses the bundled latexindent with the editor's 4-space indent; nothing is downloaded.
+**Tools > Change template** switches the main document between a standard article and
+the AGU journal template (`agujournal2019`), or between AGU journals. It rewrites the
+class and title block, adds the class files and AGU's required sections as `=...=`
+placeholders, and keeps the body text, except natbib/biblatex citations, which become
+apacite's `\cite`/`\citeA` (natbib stays when the document has its own
+`thebibliography`). Nothing is deleted: lines the other template cannot use (the class
+line with its options, `\date`, `geometry`, `\journalname`, `\linenumbers`) are commented
+out and come back on the switch back, and unfilled placeholders go again. AGU documents
+also get a short preamble fix: `agujournal2019` (2019) predates LaTeX 2026-06, which
+broke its tables, and its apacite citations fail when `hyperref` is loaded. Choosing the
+same journal adds the fix to an AGU paper that lacks it. amsart, revtex or beamer title
+commands (`\address`, `\email`, frames) are not mapped, so such documents need manual
+edits before they compile as AGU. Each switch first adds a History label; **Revert** in the
+same dialog restores the main document's text from before the latest switch (later
+edits to it are undone too; History keeps every version). **Tools > Publication units
+(AGU)** estimates PU = words/500 + figures + tables with a port of
+[agu_pu.py](https://github.com/davsar89/AGU_JGR_GRL_publication_units_counter_tex_pdf),
+reading citation lengths from the last compile's bibliography. AGU computes the final
+number from the counts entered at submission. A workspace created by an earlier version
+has a TeX copy without the AGU packages (apacite, lineno, soul); its first AGU compile
+downloads them. New workspaces include them.
 
 The public endpoint is `http://localhost:8784`. All services bind to loopback;
 internal services use `127.0.0.3`. Only one native instance can use these ports.
@@ -103,6 +124,8 @@ npm run build:frontend
 npm run dist
 ```
 
+`build:frontend` also regenerates the precompiled page templates, which production
+mode loads at startup without comparing them to their `.pug` sources.
 `config/downloads.json` pins runtime archives and SHA-256 hashes. Yarn 4.18.0
 rebuilds native dependencies for Windows. `scripts/patch-upstream.mjs` records
 the compatibility edits. The unused legacy `mmmagic` addon is removed; the live
@@ -140,19 +163,25 @@ npx electron scripts/check-editor-ui.mjs
 
 The HTTP check imports a synthetic multi-file project, tests sessions/CSRF and
 redirects, compiles/downloads its PDF, exports its ZIP, reads history, and checks
-both SyncTeX directions, word count and latexindent formatting. It creates test projects only in the
+both SyncTeX directions, word count and latexindent formatting. It also switches a
+project to AGU (GRL), compiles it with BibTeX, changes the journal and reverts twice
+to the original text. It creates test projects only in the
 active workspace; use the development profile for checks. Receipts and PDFs are
 saved under `.dev-profile/verification`. The TeX check uses paths with spaces and
 an accent, disables installation and points the repository to an unavailable
-loopback address. It does not disable the computer's network adapters.
+loopback address. It does not disable the computer's network adapters. It includes
+the template switcher's AGU output for the biblatex example (with `hyperref` and a table,
+which need the AGU fix) and its conversion back.
 The example check creates one "Local images example" project, verifies all three
 image files are exported, then compiles it through the running application's API.
 The editor UI check drives a visible Electron window with real mouse and keyboard input:
 right-click "Go to code location" in the compiled PDF (and Shift, Escape, scroll,
 double-click); latexindent from the right-click menu, the Format menu and Shift+Alt+F
-on a selection, with one-step undo; and the file view's PDF scale and on-screen-only
-drawing at high zoom.
-`npm test` also checks close confirmation and the NSIS same-version guard; the
+on a selection, with one-step undo; the file view's PDF scale and on-screen-only
+drawing at high zoom; the window title; and the Tools menu (a live AGU switch with no
+"updated externally" popup, the PU estimate, and revert).
+`npm test` also covers the template converter and the PU estimator (agu_pu.py's
+LaTeX tests with their inputs and expected counts), close confirmation and the NSIS same-version guard; the
 Windows NSIS check uses the compiler downloaded by electron-builder.
 
 Version 0.1.1 measured median HTTP readiness of 18.2 seconds and complete idle

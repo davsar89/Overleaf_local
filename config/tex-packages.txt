@@ -35,6 +35,9 @@ algorithm2e
 algorithmicx
 biblatex
 natbib
+apacite
+lineno
+soul
 csquotes
 beamer
 memoir
