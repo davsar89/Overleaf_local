@@ -48,13 +48,11 @@ const locals=path.join(root,'upstream/services/web/app/src/infrastructure/Expres
 let localsText=fs.readFileSync(locals,'utf8')
 if(!localsText.includes('OVERLEAF_DESKTOP_WATCH')){
  localsText="import fs from 'node:fs'\n"+localsText
- localsText=localsText.replace('function getWebpackAssets(entrypoint, section) {', "function getWebpackAssets(entrypoint, section) {\n  if (process.env.OVERLEAF_DESKTOP_WATCH === '1') {\n    try { webpackManifest = JSON.parse(fs.readFileSync(new URL('../../../public/manifest.json', import.meta.url), 'utf8')) }\n    catch { /* Keep the previous manifest while webpack writes its replacement. */ }\n  }")
+ // The layout links CSS before scripts, so the stylesheet path reloads the manifest too.
+ localsText=localsText.replace('function getWebpackAssets(entrypoint, section) {', "function reloadWatchedWebpackManifest() {\n  if (process.env.OVERLEAF_DESKTOP_WATCH === '1') {\n    try { webpackManifest = JSON.parse(fs.readFileSync(new URL('../../../public/manifest.json', import.meta.url), 'utf8')) }\n    catch { /* Keep the previous manifest while webpack writes its replacement. */ }\n  }\n}\nfunction getWebpackAssets(entrypoint, section) {\n  reloadWatchedWebpackManifest()")
+ localsText=localsText.replace('    res.locals.buildStylesheetPath = function (cssFileName) {\n', '    res.locals.buildStylesheetPath = function (cssFileName) {\n      reloadWatchedWebpackManifest()\n')
  fs.writeFileSync(locals,localsText)
 }
-// The layout links CSS before scripts, so the stylesheet path must reload the manifest too.
-replace('upstream/services/web/app/src/infrastructure/ExpressLocals.mjs', "function getWebpackAssets(entrypoint, section) {\n  if (process.env.OVERLEAF_DESKTOP_WATCH === '1') {", "function reloadWatchedWebpackManifest() {\n  if (process.env.OVERLEAF_DESKTOP_WATCH === '1') {")
-replace('upstream/services/web/app/src/infrastructure/ExpressLocals.mjs', "    catch { /* Keep the previous manifest while webpack writes its replacement. */ }\n  }\n  if (IN_CI) {", "    catch { /* Keep the previous manifest while webpack writes its replacement. */ }\n  }\n}\nfunction getWebpackAssets(entrypoint, section) {\n  reloadWatchedWebpackManifest()\n  if (IN_CI) {")
-replace('upstream/services/web/app/src/infrastructure/ExpressLocals.mjs', "    res.locals.buildStylesheetPath = function (cssFileName) {\n      return", "    res.locals.buildStylesheetPath = function (cssFileName) {\n      reloadWatchedWebpackManifest()\n      return")
 fs.copyFileSync(path.join(root,'config/webpack.desktop.cjs'),path.join(root,'upstream/services/web/webpack.config.desktop.cjs'))
 replace('upstream/services/web/webpack.config.js', "path.join(__dirname, 'modules/*/frontend/js/pages/**/*.{js,jsx,ts,tsx}')", "path.join(__dirname, 'modules/*/frontend/js/pages/**/*.{js,jsx,ts,tsx}').split(path.sep).join('/')")
 replace('upstream/services/web/webpack.config.js', "path.join(__dirname, 'frontend/js/pages/**/*.{js,jsx,ts,tsx}')", "path.join(__dirname, 'frontend/js/pages/**/*.{js,jsx,ts,tsx}').split(path.sep).join('/')")

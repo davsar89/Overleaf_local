@@ -167,9 +167,19 @@ async function getBlobAsPdf(req, res) {
   const dir = await fsPromises.mkdtemp(
     Path.join(settings.path.dumpFolder, 'eps-')
   )
+  // stop converting once the browser has moved on to another file
+  const closed = new AbortController()
+  res.once('close', () => closed.abort())
   try {
     await pipeline(stream, fs.createWriteStream(Path.join(dir, 'input.eps')))
-    const { code, output } = await runEpsToPdf(dir)
+    const { code, output } = await runEpsToPdf(
+      dir,
+      AbortSignal.any([
+        closed.signal,
+        AbortSignal.timeout(EPSTOPDF_TIMEOUT_MS),
+      ])
+    )
+    if (closed.signal.aborted) return
     if (code !== 0) {
       logger.warn({ projectId, hash, code, output }, 'epstopdf failed')
       return res.status(422).end()
@@ -190,9 +200,10 @@ async function getBlobAsPdf(req, res) {
 
 /**
  * @param {string} dir contains input.eps; output.pdf is written next to it
+ * @param {AbortSignal} signal stops the conversion (timeout or closed request)
  * @returns {Promise<{code: number | null, output: string}>}
  */
-function runEpsToPdf(dir) {
+function runEpsToPdf(dir, signal) {
   return new Promise((resolve, reject) => {
     const proc = spawn('epstopdf', ['--outfile=output.pdf', 'input.eps'], {
       cwd: dir,
@@ -200,23 +211,29 @@ function runEpsToPdf(dir) {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    // keep the tail only: Ghostscript can be chatty, and it ends up in the log
     let output = ''
-    proc.stdout.setEncoding('utf8').on('data', data => (output += data))
-    proc.stderr.setEncoding('utf8').on('data', data => (output += data))
+    const collect = (/** @type {string} */ data) => {
+      output = (output + data).slice(-8192)
+    }
+    proc.stdout.setEncoding('utf8').on('data', collect)
+    proc.stderr.setEncoding('utf8').on('data', collect)
     // epstopdf runs Ghostscript as a child process, so kill the whole tree.
-    const timer = globalThis.setTimeout(() => {
+    const stop = () => {
       try {
         killProcessTree(proc.pid)
       } catch (err) {
         logger.warn({ err, dir }, 'could not stop epstopdf')
       }
-    }, EPSTOPDF_TIMEOUT_MS)
+    }
+    signal.addEventListener('abort', stop, { once: true })
+    if (signal.aborted) stop() // the request closed while the EPS was copied
     proc.once('error', err => {
-      clearTimeout(timer)
+      signal.removeEventListener('abort', stop)
       reject(err)
     })
     proc.once('close', code => {
-      clearTimeout(timer)
+      signal.removeEventListener('abort', stop)
       resolve({ code, output })
     })
   })

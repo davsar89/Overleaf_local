@@ -1,0 +1,2 @@
+# Check out LF everywhere: scripts/patch-upstream.mjs matches multi-line LF patterns.
+* text=auto eol=lf

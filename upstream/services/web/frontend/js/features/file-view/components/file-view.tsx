@@ -13,21 +13,18 @@ import OLTooltip from '@/shared/components/ol/ol-tooltip'
 import getMeta from '@/utils/meta'
 import { useProjectContext } from '@/shared/context/project-context'
 import { BinaryFile } from '../types/binary-file'
+import {
+  MAX_ZOOM,
+  MIN_ZOOM,
+  ZOOM_STEP,
+  clampZoom,
+  wheelZoom,
+  zoomFor,
+  type Size,
+  type ZoomMode,
+} from '../util/zoom'
 
 const imageExtensions = ['png', 'jpg', 'jpeg', 'gif']
-
-const MIN_ZOOM = 0.1
-const MAX_ZOOM = 8
-const ZOOM_STEP = 1.25
-// room for the panel padding and the preview's margin, border and shadow
-const FIT_MARGIN = 48
-
-type Size = { width: number; height: number }
-// 'fit-down' fits like 'fit' but never enlarges past 100%
-type ZoomMode = 'fit' | 'fit-down' | number
-
-const clampZoom = (zoom: number) =>
-  Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom))
 
 export default function FileView({ file }: { file: BinaryFile }) {
   const [contentLoading, setContentLoading] = useState(true)
@@ -61,16 +58,7 @@ export default function FileView({ file }: { file: BinaryFile }) {
   const [areaSize, setAreaSize] = useState<Size | null>(null)
   const areaRef = useRef<HTMLDivElement>(null)
 
-  let zoom: number | null = null
-  if (typeof zoomMode === 'number') {
-    zoom = zoomMode
-  } else if (naturalSize && areaSize) {
-    const fit = Math.min(
-      (areaSize.width - FIT_MARGIN) / naturalSize.width,
-      (areaSize.height - FIT_MARGIN) / naturalSize.height
-    )
-    zoom = clampZoom(zoomMode === 'fit-down' ? Math.min(fit, 1) : fit)
-  }
+  const zoom = zoomFor(zoomMode, naturalSize, areaSize)
 
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom
@@ -97,9 +85,10 @@ export default function FileView({ file }: { file: BinaryFile }) {
         return
       }
       event.preventDefault() // don't zoom the whole page
-      setZoomMode(
-        clampZoom(zoomRef.current * ZOOM_STEP ** (-event.deltaY / 100))
-      )
+      // update the ref now: a pinch sends several events before React renders
+      const next = wheelZoom(zoomRef.current, event.deltaY)
+      zoomRef.current = next
+      setZoomMode(next)
     }
     area.addEventListener('wheel', handleWheel, { passive: false })
     return () => {

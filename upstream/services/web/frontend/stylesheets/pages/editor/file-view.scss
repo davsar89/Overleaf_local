@@ -47,6 +47,13 @@
     .pdf-page:not(:last-of-type) {
       border-bottom: 1px solid var(--neutral-60);
     }
+
+    // the page box is sized by zoom; its bitmap stretches to fill it
+    .pdf-page canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
   }
 
   // scrolls under the fixed buttons; zoom sets the content's size explicitly

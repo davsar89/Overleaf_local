@@ -160,7 +160,11 @@ directory and a profile directory as the first two arguments:
 node scripts/check-lifecycle.mjs SERVER_ROOT PROFILE timing 5
 node scripts/check-lifecycle.mjs SERVER_ROOT PROFILE workflows 2
 node scripts/check-lifecycle.mjs SERVER_ROOT PROFILE cancel-startup 1
+node scripts/check-lifecycle.mjs SERVER_ROOT PROFILE stop-cli 1
 ```
+
+`stop-cli` stops through `scripts/stop.mjs`, as a terminal user would, instead of
+the desktop shell's IPC.
 
 The workflow check creates and removes its own synthetic project. It tests two
 WebSocket clients, an unresponsive client, delayed edits, compilation cancellation,

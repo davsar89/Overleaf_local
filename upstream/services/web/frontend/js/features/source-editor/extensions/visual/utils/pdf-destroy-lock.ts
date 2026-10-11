@@ -1,5 +1,6 @@
 /**
- * Coordinates PDF.js document destroys across GraphicsWidget instances.
+ * Coordinates PDF.js document destroys across the visual editor's graphics
+ * widgets and the file view (the main PDF preview does not use it).
  *
  * PDF.js uses a single shared worker (GlobalWorkerOptions.workerPort) and
  * rejects getDocument while any previous PDFDocumentLoadingTask.destroy()
@@ -25,5 +26,5 @@ export class PdfDestroyLock {
   }
 }
 
-// Shared by every PDF.js user (graphics widgets, file view), since they share the worker
+// Shared by the graphics widgets and the file view, since they share the worker
 export const pdfDestroyLock = new PdfDestroyLock()

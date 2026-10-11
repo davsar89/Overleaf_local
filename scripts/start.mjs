@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawn, fork, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import {command,prepareShutdown} from '../upstream/libraries/desktop-runtime/lifecycle.mjs'
+import {killProcessTree} from '../upstream/libraries/desktop-runtime/process.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const runtime = JSON.parse(fs.readFileSync(path.join(root,'config/runtime.json')))
@@ -98,9 +99,11 @@ async function waitExit(child,ms=15000){
     child.once('exit',done)
   })
 }
+// Never throws, so a failed kill cannot stop the shutdown sequence from finishing.
+const forceStop=child=>{try{killProcessTree(child.pid)}catch(error){console.error(error.message)}}
 // reply(status, message) answers a stop request once saving has succeeded or was refused.
 async function shutdown(code=0,reply=()=>{}) {
-  if(!startupFinished){cancelStartup=true;const copy=children.get('tex-setup');if(copy?.exitCode===null)copy.kill();reply(202,'Cancelling startup.');return}
+  if(!startupFinished){cancelStartup=true;const copy=children.get('tex-setup');if(copy?.exitCode===null)copy.kill();return}
   if(stopping){reply(202,'Already stopping.');return}
   stopping=true
   const stopStarted=performance.now()
@@ -128,7 +131,7 @@ async function shutdown(code=0,reply=()=>{}) {
   progress(3,'Closing local storage','Finishing database shutdown. This window will close automatically.','shutdown')
   // The frontend watcher is stateless and never exits by itself; waiting on it only adds a forced kill.
   const webpack=children.get('webpack')
-  if(webpack?.exitCode===null) spawnSync('taskkill.exe',['/PID',String(webpack.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'})
+  if(webpack?.exitCode===null) forceStop(webpack)
   // Editor services have drained; the stateless proxy need not wait on idle browsers.
   if(children.has('nginx')) spawnSync(binary('nginx'),['-p','./','-c','nginx.conf','-s','stop'],{cwd:path.join(profile,'nginx'),windowsHide:true})
   if(children.has('redis')) spawnSync(binary('redisCli'),['-h',host,'SHUTDOWN'],{windowsHide:true})
@@ -136,7 +139,7 @@ async function shutdown(code=0,reply=()=>{}) {
   for(const [name,child] of children) {
     try{await waitExit(child,5000)}catch(error){console.error(name,error.message);code=1}
     // Force-stop only non-database helpers after saving has succeeded.
-    if(child.exitCode===null&&child.signalCode===null&&!['mongo','redis'].includes(name))spawnSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'})
+    if(child.exitCode===null&&child.signalCode===null&&!['mongo','redis'].includes(name))forceStop(child)
   }
   console.log(`[timing] shutdown complete: ${Math.round(performance.now()-stopStarted)} ms`)
   console.log('Stopped.'); process.exit(code)

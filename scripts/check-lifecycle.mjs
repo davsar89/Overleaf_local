@@ -33,7 +33,11 @@ for(let run=1;run<=Number(count);run++){
   const httpReadyMs=Math.round(performance.now()-start)
   if(label==='workflows')await checkWorkflows(child,ready.url,run)
   const stop=performance.now()
-  child.send('shutdown')
+  if(label==='stop-cli'){
+    // The terminal path: stop.mjs reports the save, then waits for the launcher to exit.
+    const r=spawnSync(process.execPath,[path.join(serverRoot,'scripts/stop.mjs')],{env:{...process.env,OVERLEAF_DESKTOP_PROFILE:path.resolve(profile)},windowsHide:true,encoding:'utf8'})
+    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/Saved; stopping services\.\r?\nStopped\./)
+  }else child.send('shutdown')
   const [code]=await exited;assert.equal(code,0,'Unclean shutdown; see lifecycle log')
   const result={run,httpReadyMs,exitMs:Math.round(performance.now()-stop)}
   results.push(result);console.log(JSON.stringify(result))
