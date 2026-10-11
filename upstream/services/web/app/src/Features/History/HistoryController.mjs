@@ -1,7 +1,6 @@
 // @ts-check
 
 import { setTimeout } from 'node:timers/promises'
-import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import Path from 'node:path'
@@ -38,7 +37,7 @@ import Features from '../../infrastructure/Features.mjs'
 import { z, zz, parseReq } from '../../infrastructure/Validation.mjs'
 /** @type {any} */
 import ProjectAuditLogHandler from '../Project/ProjectAuditLogHandler.mjs'
-import { killProcessTree } from '../../../../../../libraries/desktop-runtime/process.mjs'
+import { runTool } from '../../../../../../libraries/desktop-runtime/process.mjs'
 
 /**
  * @typedef {import('express').Request} Request
@@ -172,7 +171,9 @@ async function getBlobAsPdf(req, res) {
   res.once('close', () => closed.abort())
   try {
     await pipeline(stream, fs.createWriteStream(Path.join(dir, 'input.eps')))
-    const { code, output } = await runEpsToPdf(
+    const { code, output } = await runTool(
+      'epstopdf',
+      ['--outfile=output.pdf', 'input.eps'],
       dir,
       AbortSignal.any([
         closed.signal,
@@ -196,47 +197,6 @@ async function getBlobAsPdf(req, res) {
       .rm(dir, { recursive: true, force: true, maxRetries: 3 })
       .catch(err => logger.warn({ err, dir }, 'EPS preview cleanup failed'))
   }
-}
-
-/**
- * @param {string} dir contains input.eps; output.pdf is written next to it
- * @param {AbortSignal} signal stops the conversion (timeout or closed request)
- * @returns {Promise<{code: number | null, output: string}>}
- */
-function runEpsToPdf(dir, signal) {
-  return new Promise((resolve, reject) => {
-    const proc = spawn('epstopdf', ['--outfile=output.pdf', 'input.eps'], {
-      cwd: dir,
-      detached: process.platform !== 'win32',
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    // keep the tail only: Ghostscript can be chatty, and it ends up in the log
-    let output = ''
-    const collect = (/** @type {string} */ data) => {
-      output = (output + data).slice(-8192)
-    }
-    proc.stdout.setEncoding('utf8').on('data', collect)
-    proc.stderr.setEncoding('utf8').on('data', collect)
-    // epstopdf runs Ghostscript as a child process, so kill the whole tree.
-    const stop = () => {
-      try {
-        killProcessTree(proc.pid)
-      } catch (err) {
-        logger.warn({ err, dir }, 'could not stop epstopdf')
-      }
-    }
-    signal.addEventListener('abort', stop, { once: true })
-    if (signal.aborted) stop() // the request closed while the EPS was copied
-    proc.once('error', err => {
-      signal.removeEventListener('abort', stop)
-      reject(err)
-    })
-    proc.once('close', code => {
-      signal.removeEventListener('abort', stop)
-      resolve({ code, output })
-    })
-  })
 }
 
 /**

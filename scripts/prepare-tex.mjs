@@ -15,7 +15,7 @@ if(!fs.existsSync(bin)){
 const miktex=path.join(bin,'miktex.exe')
 const installed=new Set(run(miktex,['packages','list','--template={id};{isInstalled}'],true).split(/\r?\n/).filter(s=>s.endsWith(';true')).map(s=>s.split(';')[0]))
 const wanted=fs.readFileSync(path.join(root,'config/tex-packages.txt'),'utf8').split(/\r?\n/).filter(s=>s&&!s.startsWith('#')&&!installed.has(s))
-if(wanted.length){const file=path.join(root,'downloads/missing-tex.txt');fs.writeFileSync(file,wanted.join('\n'));run(miktex,['packages','install',`--package-id-file=${file}`])}
+if(wanted.length){const file=path.join(root,'downloads/missing-tex.txt');fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,wanted.join('\n'));run(miktex,['packages','install',`--package-id-file=${file}`])}
 run(path.join(bin,'initexmf.exe'),['--set-config-value=[MPM]AutoInstall=1'])
 run(miktex,['packages','check-update'])
 run(process.execPath,['scripts/check-tex.mjs','--prime'])

@@ -1,10 +1,12 @@
-// Real-app check of both PDF views, driven with real input events in Electron:
+// Real-app check of the editor UI, driven with real input events in Electron:
 // - compiled PDF: right-click -> "Go to code location" jumps the editor to the
 //   source line (plus Shift, Escape, scroll and double-click behaviour);
+// - latexindent: right-click, Format menu and Shift+Alt+F format the file or
+//   the selected lines with the bundled latexindent, and one Ctrl+Z undoes it;
 // - file view: a PDF's 100% is its printed size, and at high zoom only pages
 //   on screen hold a bitmap.
 // Start the dev server first (node scripts/start.mjs --dev), then run:
-//   npx electron scripts/check-pdf-views.mjs
+//   npx electron scripts/check-editor-ui.mjs
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -23,7 +25,12 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 
 // A unique word on page 2, so the jump must cross pages and land on one line.
 const word='Zanzibarword'
-const tex='\\documentclass{article}\n\\begin{document}\nFirst page text.\n\\newpage\nSecond page: the Zanzibarword marks this line.\n\\end{document}\n'
+// The list is badly indented on purpose, for latexindent; its enumerate keeps a 4-space base.
+const tex='\\documentclass{article}\n\\begin{document}\nFirst page text.\n\\newpage\nSecond page: the Zanzibarword marks this line.\n\\begin{itemize}\n\\item Outer one\n    \\begin{enumerate}\n    \\item Nested two\n    \\end{enumerate}\n\\end{itemize}\n\\end{document}\n'
+// Recorded from latexindent 4.0.2 with the editor's 4-space indent (item bodies align under the item text).
+const texFormatted=tex.replace('\\item Outer one\n    \\begin{enumerate}\n    \\item Nested two\n    \\end{enumerate}','    \\item Outer one\n          \\begin{enumerate}\n              \\item Nested two\n          \\end{enumerate}')
+// Formatting only the enumerate lines indents its item and keeps the block's 4-space base.
+const texSelectionFormatted=tex.replace('    \\item Nested two','        \\item Nested two')
 const lineOf=text=>tex.split('\n').findIndex(line=>line.includes(text))+1
 const fixture=path.join(root,'upstream/services/web/cypress/fixtures/build/output.pdf') // 3 pages
 let pageWidthPt
@@ -33,7 +40,7 @@ function prepareProject(){
   assert.equal(pdfinfo.status,0,pdfinfo.stderr)
   assert.match(pdfinfo.stdout,/^Pages:\s+3$/m)
   pageWidthPt=Number(pdfinfo.stdout.match(/^Page size:\s+([\d.]+) x/m)[1])
-  const dir=fs.mkdtempSync(path.join(output,'pdf-views-'))
+  const dir=fs.mkdtempSync(path.join(output,'editor-ui-'))
   fs.writeFileSync(path.join(dir,'main.tex'),tex);fs.copyFileSync(fixture,path.join(dir,'pages.pdf'))
   // Windows' bsdtar writes zips; a GNU tar earlier on PATH would not.
   const zipped=spawnSync(path.join(process.env.SystemRoot,'System32/tar.exe'),['-a','-cf','project.zip','main.tex','pages.pdf'],{cwd:dir,windowsHide:true,encoding:'utf8'})
@@ -53,7 +60,7 @@ function mouse(x,y,{button='left',clickCount=1,modifiers=[]}={}){
   win.webContents.sendInputEvent({type:'mouseMove',x,y,modifiers})
   for(const type of ['mouseDown','mouseUp'])win.webContents.sendInputEvent({type,x,y,button,clickCount,modifiers})
 }
-const key=keyCode=>{for(const type of ['keyDown','keyUp'])win.webContents.sendInputEvent({type,keyCode})}
+const key=(keyCode,modifiers=[])=>{for(const type of ['keyDown','keyUp'])win.webContents.sendInputEvent({type,keyCode,modifiers})}
 // Centre of a letter inside `text`, within elements matching `scope`; scrolls it into view first.
 async function textPoint(scope,text){
   const find=`[...document.querySelectorAll(${JSON.stringify(scope)})].flatMap(el=>[...el.childNodes]).find(n=>n.nodeType===3&&n.data.includes(${JSON.stringify(text)}))`
@@ -66,6 +73,17 @@ const menuOpen=()=>js(`!!document.querySelector('.context-menu')`)
 // The editor line holding the selection/cursor (the jump selects the word, which hides the active-line marker).
 const cursorLine=`(()=>{const s=document.getSelection(),n=s?.focusNode,line=(n?.nodeType===3?n.parentElement:n)?.closest?.('.cm-content .cm-line');return line?{selected:s.toString(),text:line.textContent,number:[...document.querySelectorAll('.cm-content .cm-line')].indexOf(line)+1}:null})()`
 const cursorOn=text=>`(${cursorLine}?.text??'').includes(${JSON.stringify(text)})`
+const editorText=`[...document.querySelectorAll('.cm-content .cm-line')].map(l=>l.textContent).join('\\n')`
+// Clicks (real mouse) the first element matching `selector` whose text includes `text`; returns its text.
+async function clickText(selector,text,ms=5000){
+  const el=`[...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>e.textContent.includes(${JSON.stringify(text)}))`
+  const where=`(()=>{const e=${el};if(!e)return null;const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,text:e.textContent}})()`
+  let hit=await until(`"${text}" in ${selector}`,where,ms)
+  // Menus can move after they appear (the editor's is placed a frame later): click once it is still.
+  for(let previous;previous?.x!==hit.x||previous?.y!==hit.y;){previous=hit;await sleep(150);hit=await until(`"${text}" in ${selector}`,where,ms)}
+  mouse(hit.x,hit.y)
+  return hit.text
+}
 const pass=message=>console.log('PASS '+message)
 
 async function checkContextMenu(){
@@ -105,6 +123,46 @@ async function checkContextMenu(){
   pass(`double-click still jumps to code (line ${lineOf('First page text')})`)
 }
 
+async function checkLatexindent(){
+  const editorWords='.cm-content .cm-line, .cm-content .cm-line *',menuItems='.editor-context-menu-container button'
+  const expectText=async(what,want)=>{
+    try{await until(what,`${editorText}===${JSON.stringify(want)}`,15000)}
+    catch(error){throw new Error(`${error.message}; editor text: ${JSON.stringify(await js(editorText))}`)}
+  }
+  await expectText('the uploaded main.tex in the editor',tex)
+  // Toasts hide themselves; remember every one shown, for the failure diagnostics.
+  await js(`window.seenToasts=[];new MutationObserver(()=>document.querySelectorAll('.global-toasts .toast').forEach(t=>seenToasts.includes(t.textContent)||seenToasts.push(t.textContent))).observe(document.body,{subtree:true,childList:true})`)
+
+  let point=await textPoint(editorWords,'Outer')
+  mouse(point.x,point.y,{button:'right'})
+  const label=await clickText(menuItems,'Format document (latexindent)')
+  assert.match(label,/Alt/,`the menu item shows its shortcut: ${label}`)
+  await expectText('the file formatted from the right-click menu',texFormatted)
+  pass(`right-click > "${label}" formatted the file`)
+  key('z',['control'])
+  await expectText('one Ctrl+Z to restore the file',tex)
+  pass('one Ctrl+Z undoes the whole format')
+
+  await clickText('.ide-redesign-toolbar-menu-bar button','Format')
+  await clickText('.dropdown-menu.show .dropdown-item','Format document (latexindent)')
+  await expectText('the file formatted from the Format menu',texFormatted)
+  key('z',['control']);await expectText('undo after the Format menu',tex)
+  pass('Format menu > Format document (latexindent) formats the file')
+
+  // Select the enumerate block's three lines with the keyboard, from its \item line.
+  point=await textPoint(editorWords,'Nested')
+  mouse(point.x,point.y)
+  key('Up');key('Home');key('Down',['shift']);key('Down',['shift']);key('End',['shift'])
+  await sleep(300)
+  mouse(point.x,point.y,{button:'right'}) // inside the selection, so it stays selected
+  await until('"Format selection" in the menu',`[...document.querySelectorAll(${JSON.stringify(menuItems)})].some(b=>b.textContent.includes('Format selection (latexindent)'))`,5000)
+  key('Escape');await sleep(300)
+  key('F',['shift','alt'])
+  await expectText('only the selected lines formatted by Shift+Alt+F',texSelectionFormatted)
+  pass('Shift+Alt+F formats only the selected lines and keeps their base indentation')
+  key('z',['control']);await expectText('undo after the selection format',tex)
+}
+
 async function checkFileView(){
   const name=await textPoint('.file-tree *','pages.pdf')
   mouse(name.x,name.y)
@@ -140,13 +198,16 @@ async function checkFileView(){
 app.whenReady().then(async()=>{
   let code=0
   try{
-    win=new BrowserWindow({width:1600,height:1000,show:true,webPreferences:{backgroundThrottling:false}})
+    // Looks like the app: its icon, and the native menu bar hidden (Alt shows it).
+    win=new BrowserWindow({width:1600,height:1000,show:true,icon:path.join(root,'config/app.ico'),autoHideMenuBar:true,webPreferences:{backgroundThrottling:false}})
     win.webContents.on('console-message',event=>{if(event.level==='error')console.error('[page] '+event.message)})
+    win.webContents.session.webRequest.onCompleted({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request: ${details.statusCode}`))
+    win.webContents.session.webRequest.onErrorOccurred({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request failed: ${details.error}`))
     await win.loadURL(base+'/project');console.log('… opened the project list')
     const b64=prepareProject().toString('base64')
     const created=await js(`(async()=>{
       const bytes=Uint8Array.from(atob(${JSON.stringify(b64)}),c=>c.charCodeAt(0))
-      const form=new FormData();form.set('name','PDF views check.zip');form.set('qqfile',new Blob([bytes],{type:'application/zip'}),'PDF views check.zip')
+      const form=new FormData();form.set('name','Editor UI check.zip');form.set('qqfile',new Blob([bytes],{type:'application/zip'}),'Editor UI check.zip')
       const csrf=document.querySelector('meta[name="ol-csrfToken"]').content
       return (await fetch('/project/new/upload',{method:'POST',headers:{'x-csrf-token':csrf},body:form})).json()
     })()`)
@@ -157,13 +218,14 @@ app.whenReady().then(async()=>{
     const compiled=await js(`new Promise(resolve=>{const t=Date.now();const poll=()=>{if(document.querySelector('.pdfjs-viewer-inner .textLayer'))resolve(true);else if(Date.now()-t>20000)resolve(false);else setTimeout(poll,250)};poll()})`)
     if(!compiled)await js(`[...document.querySelectorAll('button')].find(b=>/^Recompile/.test(b.textContent.trim()))?.click()`)
     await checkContextMenu()
+    await checkLatexindent()
     await checkFileView()
-    console.log(`All PDF view checks passed (project ${created.project_id})`)
+    console.log(`All editor UI checks passed (project ${created.project_id})`)
   }catch(error){
     code=1;console.error('FAIL '+(error.stack||error))
     try{
-      console.error('page state: '+await js(`JSON.stringify({viewers:document.querySelectorAll('.pdfjs-viewer-inner').length,pages:document.querySelectorAll('.pdfjs-viewer-inner .page').length,textLayers:document.querySelectorAll('.textLayer').length,iframes:document.querySelectorAll('iframe').length,menus:document.querySelectorAll('.context-menu').length,cursor:${cursorLine},buttons:[...document.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(Boolean).slice(0,40)})`))
-      fs.writeFileSync(path.join(output,'pdf-views-failure.png'),(await win.webContents.capturePage()).toPNG())
+      console.error('page state: '+await js(`JSON.stringify({viewers:document.querySelectorAll('.pdfjs-viewer-inner').length,pages:document.querySelectorAll('.pdfjs-viewer-inner .page').length,textLayers:document.querySelectorAll('.textLayer').length,iframes:document.querySelectorAll('iframe').length,menus:document.querySelectorAll('.context-menu').length,editorMenu:[...document.querySelectorAll('.editor-context-menu-container button')].map(b=>b.textContent),toasts:window.seenToasts,cursor:${cursorLine},buttons:[...document.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(Boolean).slice(0,40)})`))
+      fs.writeFileSync(path.join(output,'editor-ui-failure.png'),(await win.webContents.capturePage()).toPNG())
     }catch(diagnosticError){console.error('(no diagnostics: '+diagnosticError.message+')')}
   }
   app.exit(code)

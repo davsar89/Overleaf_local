@@ -78,6 +78,7 @@ l3packages;true;
 latex-firstaid;true;
 latex-fonts;true;
 latex-tools;true;
+latexindent;true;4.0.2
 latexmk;true;4.88
 libertinus;true;0.02
 libertinus-fonts;true;7.051

@@ -50,5 +50,12 @@ const position=JSON.parse(syncBody).pdf[0]
 const reverse=await request(`/project/${id}/sync/pdf?page=${position.page}&h=${position.h}&v=${position.v}&editorId=00000000-0000-0000-0000-000000000001&buildId=${build}`)
 assert.equal(reverse.status,200);assert((await reverse.json()).code.some(p=>p.file.endsWith('chapters/section.tex')))
 const words=await request(`/project/${id}/wordcount?rootResourcePath=main.tex`);assert.equal(words.status,200);const wordCount=await words.json();assert(wordCount.texcount.textWords>0,JSON.stringify(wordCount))
-const result={url:base,projectId:id,pdfBytes:bytes.length,zipBytes:zipBytes.length,passed:['no-login','redirects','csrf','origin','zip-import','nested-file-compile','pdf-download','zip-export','history','synctex','wordcount']}
+// latexindent: the bundled copy, with the editor's 4-space indent, LF line endings and UTF-8 intact.
+// Expected output recorded from latexindent 4.0.2 (item bodies align under the item text).
+const indent=body=>request(`/project/${id}/latexindent`,{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)})
+const indented=await indent({text:'\\begin{itemize}\n\\item Café one\n\\begin{enumerate}\n\\item Nested two\n\\end{enumerate}\n\\end{itemize}\n',indent:'    '})
+assert.equal(indented.status,200,await indented.clone().text())
+assert.equal((await indented.json()).text,'\\begin{itemize}\n    \\item Café one\n          \\begin{enumerate}\n              \\item Nested two\n          \\end{enumerate}\n\\end{itemize}\n')
+assert.equal((await indent({text:'x',indent:'x'})).status,400)
+const result={url:base,projectId:id,pdfBytes:bytes.length,zipBytes:zipBytes.length,passed:['no-login','redirects','csrf','origin','zip-import','nested-file-compile','pdf-download','zip-export','history','synctex','wordcount','latexindent']}
 fs.writeFileSync(path.join(output,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result))

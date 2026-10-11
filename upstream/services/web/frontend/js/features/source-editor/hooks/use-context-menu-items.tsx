@@ -36,7 +36,9 @@ import {
 } from '../utils/context-menu-analytics'
 import { isCursorOnEmptyLine } from '../utils/is-cursor-on-empty-line'
 import { selectAll } from '@codemirror/commands'
+import { language } from '@codemirror/language'
 import { useTrackedChangesActions } from '@/features/review-panel/hooks/use-tracked-changes-actions'
+import { formatWithLatexindent } from '../commands/latexindent'
 
 export const useContextMenuItems = () => {
   const view = useCodeMirrorViewContext()
@@ -94,6 +96,7 @@ export const useContextMenuItems = () => {
 
   const hasSelection = !state.selection.main.empty
   const canEdit = permissions.write || permissions.trackedWrite
+  const isTeXFile = state.facet(language)?.name === 'latex'
 
   // Determine layout states for PDF sync functionality
   const isPdfDetached = detachRole === 'detacher'
@@ -160,6 +163,9 @@ export const useContextMenuItems = () => {
   )
   const handleDelete = wrapForContextMenu('delete', () =>
     commands.deleteSelection(view)
+  )
+  const handleFormat = wrapForContextMenu('format-latexindent', () =>
+    formatWithLatexindent(view)
   )
 
   const handleToggleTrackChanges = wrapForContextMenu(
@@ -278,6 +284,16 @@ export const useContextMenuItems = () => {
         disabled: !hasSelection,
         show: canEdit,
         shortcut: undefined,
+      },
+      {
+        label: hasSelection
+          ? t('format_selection_with_latexindent')
+          : t('format_document_with_latexindent'),
+        handler: handleFormat,
+        disabled: false,
+        separatorAbove: true,
+        show: canEdit && isTeXFile,
+        shortcut: getShortcut('format-latexindent'),
       },
       {
         label: t('jump_to_location_in_pdf'),

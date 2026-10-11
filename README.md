@@ -34,6 +34,9 @@ that displays them. Their original drawing source is `test/fixtures/image-source
 Opening a PNG, JPEG, GIF, PDF or EPS file previews it with zoom buttons, fit to
 page and Ctrl+wheel/pinch zoom. EPS is converted for the preview by the bundled
 `epstopdf`, the same converter LaTeX uses, so it shows the figure as compiled.
+To format LaTeX, right-click the code or open **Format** and choose **Format document
+(latexindent)**, or press Shift+Alt+F. With text selected it formats only those lines.
+It uses the bundled latexindent with the editor's 4-space indent; nothing is downloaded.
 
 The public endpoint is `http://localhost:8784`. All services bind to loopback;
 internal services use `127.0.0.3`. Only one native instance can use these ports.
@@ -132,21 +135,23 @@ node scripts/check-tex.mjs
 node scripts/check-cancellation.mjs
 node scripts/check-tex.mjs --images-only
 node scripts/check-example.mjs
-npx electron scripts/check-pdf-views.mjs
+npx electron scripts/check-editor-ui.mjs
 ```
 
 The HTTP check imports a synthetic multi-file project, tests sessions/CSRF and
 redirects, compiles/downloads its PDF, exports its ZIP, reads history, and checks
-both SyncTeX directions and word count. It creates test projects only in the
+both SyncTeX directions, word count and latexindent formatting. It creates test projects only in the
 active workspace; use the development profile for checks. Receipts and PDFs are
 saved under `.dev-profile/verification`. The TeX check uses paths with spaces and
 an accent, disables installation and points the repository to an unavailable
 loopback address. It does not disable the computer's network adapters.
 The example check creates one "Local images example" project, verifies all three
 image files are exported, then compiles it through the running application's API.
-The PDF views check drives a visible Electron window with real mouse input: right-click
-"Go to code location" in the compiled PDF (and Shift, Escape, scroll, double-click),
-plus the file view's PDF scale and on-screen-only drawing at high zoom.
+The editor UI check drives a visible Electron window with real mouse and keyboard input:
+right-click "Go to code location" in the compiled PDF (and Shift, Escape, scroll,
+double-click); latexindent from the right-click menu, the Format menu and Shift+Alt+F
+on a selection, with one-step undo; and the file view's PDF scale and on-screen-only
+drawing at high zoom.
 `npm test` also checks close confirmation and the NSIS same-version guard; the
 Windows NSIS check uses the compiler downloaded by electron-builder.
 

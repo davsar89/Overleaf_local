@@ -196,6 +196,10 @@ export const ToolbarMenuBar = () => {
           'format-style-subparagraph',
         ],
       },
+      {
+        id: 'format-code',
+        children: ['format-latexindent'],
+      },
     ],
     [t]
   )

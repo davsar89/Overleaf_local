@@ -9,6 +9,7 @@ export type ContextMenuItemSegmentation =
   | 'select-all'
   | 'give-feedback'
   | 'delete'
+  | 'format-latexindent'
   | 'jump-to-location-in-pdf'
   | 'jump-to-definition'
   | 'suggest-edits'

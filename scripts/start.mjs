@@ -47,6 +47,8 @@ const env = {...process.env, NODE_ENV:'production', OVERLEAF_CONFIG:path.join(ro
   V1_HISTORY_URL:`http://${host}:3100/api`, OVERLEAF_HISTORY_BACKEND:'fs', OVERLEAF_FILESTORE_BACKEND:'fs',
   EXTERNAL_AUTH:'none', GIT_BRIDGE_ENABLED:'false', ENABLE_CONVERSIONS:'true',
   SITE_MAINTENANCE_FILE:path.join(profile,'site_status'), CONVERTER:path.join(texbin,'pdftocairo.exe'),
+  // The shipped TeX tree, not the profile copy: that copy is made once and never gains new packages.
+  LATEXINDENT_SCRIPT:path.join(root,'runtime/tex/texmfs/install/scripts/latexindent/latexindent.pl'),
   ENABLED_LINKED_FILE_TYPES:'project_file,project_output_file',
   NODE_OPTIONS:'', LANG:'C', LC_ALL:'C', LC_CTYPE:'C',
   PATH:[texbin,path.dirname(binary('perl')),path.join(root,'runtime/perl/c/bin'),path.dirname(binary('node')),process.env.SystemRoot+'/System32'].join(path.delimiter),

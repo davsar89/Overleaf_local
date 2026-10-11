@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { usePermissionsContext } from '@/features/ide-react/context/permissions-context'
 import { language } from '@codemirror/language'
 import { isCursorOnEmptyLine } from '@/features/source-editor/utils/is-cursor-on-empty-line'
+import { formatWithLatexindent } from '@/features/source-editor/commands/latexindent'
 
 export const useToolbarMenuBarEditorCommands = () => {
   const view = useCodeMirrorViewContext()
@@ -27,6 +28,7 @@ export const useToolbarMenuBarEditorCommands = () => {
   const languageName = state.facet(language)?.name
   const isTeXFile = languageName === 'latex'
   const canComment = !isCursorOnEmptyLine(state)
+  const hasSelection = !state.selection.main.empty
 
   const openFigureModal = useCallback((source: FigureModalSource) => {
     window.dispatchEvent(
@@ -344,8 +346,27 @@ export const useToolbarMenuBarEditorCommands = () => {
           view.focus()
         },
       },
+      {
+        id: 'format-latexindent',
+        label: hasSelection
+          ? t('format_selection_with_latexindent')
+          : t('format_document_with_latexindent'),
+        handler: () => {
+          formatWithLatexindent(view)
+          view.focus()
+        },
+      },
     ]
-  }, [view, t, editorIsVisible, trackedWrite, isTeXFile, canComment, comment])
+  }, [
+    view,
+    t,
+    editorIsVisible,
+    trackedWrite,
+    isTeXFile,
+    canComment,
+    comment,
+    hasSelection,
+  ])
 
   const { toggleSymbolPalette } = useEditorPropertiesContext()
   const symbolPaletteAvailable = getMeta('ol-symbolPaletteAvailable')

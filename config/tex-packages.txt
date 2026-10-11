@@ -1,6 +1,7 @@
 latexmk
 biber-windows-x64
 texcount
+latexindent
 amsmath
 amsfonts
 mathtools

@@ -26,6 +26,7 @@ import TutorialController from './Features/Tutorial/TutorialController.mjs'
 import DocumentController from './Features/Documents/DocumentController.mjs'
 import CompileManager from './Features/Compile/CompileManager.mjs'
 import CompileController from './Features/Compile/CompileController.mjs'
+import LatexIndentController from './Features/LatexIndent/LatexIndentController.mjs'
 import HealthCheckController from './Features/HealthCheck/HealthCheckController.mjs'
 import ProjectDownloadsController from './Features/Downloads/ProjectDownloadsController.mjs'
 import FileStoreController from './Features/FileStore/FileStoreController.mjs'
@@ -707,6 +708,12 @@ async function initialize(webRouter, privateApiRouter, publicApiRouter) {
     AsyncLocalStorage.middleware,
     AuthorizationMiddleware.ensureUserCanReadProject,
     CompileController.proxySyncPdf
+  )
+  webRouter.post(
+    '/project/:Project_id/latexindent',
+    AsyncLocalStorage.middleware,
+    AuthorizationMiddleware.ensureUserCanReadProject,
+    LatexIndentController.format
   )
   webRouter.get(
     '/project/:Project_id/wordcount',
