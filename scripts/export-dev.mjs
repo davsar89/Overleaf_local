@@ -82,7 +82,7 @@ and rebuild MiKTeX's font configuration for the new folder:
   runtime\\tex\\texmfs\\install\\miktex\\bin\\x64\\fc-cache -f
 On Linux, install the JavaScript dependencies from the offline cache, with Node 24.20.0:
   cd upstream && CYPRESS_INSTALL_BINARY=0 node ../runtime/yarn/package/bin/yarn.js install --immutable
-Then see "Move to another computer" in README.md.
+Then see "Move to another computer" in docs/REFERENCE.md.
 `)
 const sums=[]
 for(const name of fs.readdirSync(out).sort()){
