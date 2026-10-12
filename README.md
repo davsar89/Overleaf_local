@@ -104,7 +104,7 @@ programs (for example Python/Pygments, R, Pandoc or Inkscape) are not covered.
 
 ## Ubuntu (.deb)
 
-`dist/local-overleaf-desktop_<version>_amd64.deb` (1.1 GB; 2.9 GB installed) runs on Ubuntu
+`dist/local-overleaf-desktop_<version>_amd64.deb` (1.5 GB; 2.9 GB installed) runs on Ubuntu
 22.04 and newer (x64).
 Install it with apt, which also installs the few Ubuntu packages it uses (Perl for
 latexmk and latexindent, Ghostscript for EPS figures, poppler-utils, fontconfig and the
@@ -196,7 +196,7 @@ packages compiled there need only 22.04's glibc. Inside it, `scripts/prepare-run
 Node and MongoDB with pinned SHA-256 hashes, compiles Redis and Nginx, installs TeX Live
 from `config/texlive.profile`, and runs the TeX check. The container is kept, so a
 rebuild repeats only what changed (`--clean` starts over). The package is compressed with
-zstd, which Ubuntu 22.04's dpkg reads (xz took 16 of a rebuild's 22 minutes).
+zstd, which Ubuntu 22.04's dpkg reads (packaging takes 1 minute; xz took 16, for a 1.1 GB file).
 `bash scripts/check-deb.sh` then installs the result in clean 22.04 and 24.04 containers
 and checks it (see Checks).
 
