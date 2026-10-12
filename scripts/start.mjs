@@ -10,10 +10,11 @@ import {command,prepareShutdown} from '../upstream/libraries/desktop-runtime/lif
 import {killProcessTree} from '../upstream/libraries/desktop-runtime/process.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const runtime = JSON.parse(fs.readFileSync(path.join(root,'config/runtime.json')))
+const config = JSON.parse(fs.readFileSync(path.join(root,'config/runtime.json'))), runtime = {...config,...config[process.platform]}
 const upstream = path.join(root,'upstream')
-const dev = process.argv.includes('--dev')
-const profile = path.resolve(process.env.OVERLEAF_DESKTOP_PROFILE || (dev ? path.join(root,'.dev-profile') : path.join(process.env.LOCALAPPDATA || process.env.HOME,'LocalOverleafDesktop')))
+const dev = process.argv.includes('--dev'), win = process.platform==='win32'
+// Linux keeps the workspace in XDG's data folder (~/.local/share), like desktop.cjs.
+const profile = path.resolve(process.env.OVERLEAF_DESKTOP_PROFILE || (dev ? path.join(root,'.dev-profile') : win ? path.join(process.env.LOCALAPPDATA,'LocalOverleafDesktop') : path.join(process.env.XDG_DATA_HOME || path.join(process.env.HOME,'.local/share'),'LocalOverleafDesktop')))
 const host = runtime.host, port = Number(process.env.OVERLEAF_DESKTOP_PORT || runtime.port)
 const url = `http://localhost:${port}`
 const binary = key => path.join(root,'runtime',runtime[key])
@@ -28,10 +29,12 @@ let control
 const secretsPath = path.join(profile,'secrets.json')
 if(!fs.existsSync(secretsPath)) fs.writeFileSync(secretsPath,JSON.stringify(Object.fromEntries(['api','history','session','jwt','invite'].map(key=>[key,crypto.randomBytes(32).toString('hex')]))),{flag:'wx',mode:0o600})
 const secrets = JSON.parse(fs.readFileSync(secretsPath))
-const tex = dev ? path.join(root,'runtime/tex') : path.join(profile,'tex')
+// MiKTeX needs a writable tree, so an installed app copies it to the profile. TeX Live
+// runs from the read-only install and writes its caches to TEXMFVAR (below).
+const tex = dev || !win ? path.join(root,'runtime/tex') : path.join(profile,'tex')
+const texbin = path.join(tex,win ? 'texmfs/install/miktex/bin/x64' : 'bin/x86_64-linux')
 const texPreparing=path.join(profile,'tex-preparing')
-const texNeedsPrepare=fs.existsSync(texPreparing)||!fs.existsSync(path.join(tex,'texmfs/install/miktex/bin/x64'))
-const texbin = path.join(tex,'texmfs/install/miktex/bin/x64')
+const texNeedsPrepare=win&&(fs.existsSync(texPreparing)||!fs.existsSync(texbin))
 const forward = p => p.replaceAll('\\','/')
 const env = {...process.env, NODE_ENV:'production', OVERLEAF_CONFIG:path.join(root,'config/overleaf.cjs'),
   OVERLEAF_DESKTOP_WATCH:process.argv.includes('--watch')?'1':'0',
@@ -46,16 +49,20 @@ const env = {...process.env, NODE_ENV:'production', OVERLEAF_CONFIG:path.join(ro
   OVERLEAF_INVITE_TOKEN_SECRET:secrets.invite, EMAIL_CONFIRMATION_DISABLED:'true',
   V1_HISTORY_URL:`http://${host}:3100/api`, OVERLEAF_HISTORY_BACKEND:'fs', OVERLEAF_FILESTORE_BACKEND:'fs',
   EXTERNAL_AUTH:'none', GIT_BRIDGE_ENABLED:'false', ENABLE_CONVERSIONS:'true',
-  SITE_MAINTENANCE_FILE:path.join(profile,'site_status'), CONVERTER:path.join(texbin,'pdftocairo.exe'),
+  SITE_MAINTENANCE_FILE:path.join(profile,'site_status'),
   // The shipped TeX tree, not the profile copy: that copy is made once and never gains new packages.
-  LATEXINDENT_SCRIPT:path.join(root,'runtime/tex/texmfs/install/scripts/latexindent/latexindent.pl'),
+  LATEXINDENT_SCRIPT:path.join(root,'runtime/tex',win?'texmfs/install':'texmf-dist','scripts/latexindent/latexindent.pl'),
   ENABLED_LINKED_FILE_TYPES:'project_file,project_output_file',
   NODE_OPTIONS:'', LANG:'C', LC_ALL:'C', LC_CTYPE:'C',
-  PATH:[texbin,path.dirname(binary('perl')),path.join(root,'runtime/perl/c/bin'),path.dirname(binary('node')),process.env.SystemRoot+'/System32'].join(path.delimiter),
+  // Linux: Perl, Ghostscript (epstopdf) and pdftocairo come from the system (the .deb depends on them).
+  PATH:(win?[texbin,path.dirname(binary('perl')),path.join(root,'runtime/perl/c/bin'),path.dirname(binary('node')),process.env.SystemRoot+'/System32']:[texbin,path.dirname(binary('node')),'/usr/local/bin','/usr/bin','/bin']).join(path.delimiter),
   NODE_CONFIG:JSON.stringify({persistor:{backend:'fs',useSubdirectories:true},mongo:{uri:`mongodb://${host}:27017/sharelatex?replicaSet=overleaf`},blobStore:{globalBucket:forward(path.join(profile,'data/history/overleaf-global-blobs')),projectBucket:forward(path.join(profile,'data/history/overleaf-project-blobs'))},chunkStore:{bucket:forward(path.join(profile,'data/history/overleaf-chunks'))},zipStore:{bucket:forward(path.join(profile,'data/history/overleaf-zips'))}})
 }
 delete env.FONTCONFIG_FILE
 delete env.FONTCONFIG_PATH
+// TeX Live writes its caches (luaotfload, fontconfig) to the profile; XeTeX finds fonts through fonts.conf.
+// It never downloads a missing package: the user's ~/texmf can hold one.
+if(!win)Object.assign(env,{TEXMFVAR:path.join(profile,'texmf-var'),TEXMFCONFIG:path.join(profile,'texmf-config'),TEXMFHOME:path.join(process.env.HOME,'texmf'),FONTCONFIG_FILE:path.join(profile,'fonts.conf')})
 for(const name of ['CHAT','CLSI','DOCSTORE','DOCUMENT_UPDATER','DOCUPDATER','FILESTORE','HISTORY_V1','NOTIFICATIONS','PROJECT_HISTORY','REALTIME','WEB','WEB_API']) env[`${name}_HOST`]=host
 const nodeFlags = ['--require',path.join(upstream,'.pnp.cjs'),'--import',pathToFileURL(path.join(upstream,'.pnp.register.mjs')).href]
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms))
@@ -74,7 +81,8 @@ async function requireFree(address,port) {
 function launch(name,exe,args,extra={}) {
   if(cancelStartup&&!startupFinished)throw new Error('Startup cancelled')
   const out=fs.openSync(path.join(logdir,`${name}.log`),'a')
-  const child=spawn(exe,args,{cwd:upstream,env,windowsHide:true,stdio:['ignore',out,out],...extra})
+  // Linux: each child leads its own process group, so killProcessTree reaches its helpers too.
+  const child=spawn(exe,args,{cwd:upstream,env,windowsHide:true,detached:!win,stdio:['ignore',out,out],...extra})
   fs.closeSync(out); children.set(name,child)
   child.on('error',error=>{console.error(name,error);if(!stopping) shutdown(1)})
   child.on('exit',(code)=>{if(ready&&!stopping){console.error(`${name} exited (${code})`);if(name!=='webpack')shutdown(1)}})
@@ -157,20 +165,23 @@ try {
   if(texNeedsPrepare){
     console.log('Preparing the private LaTeX installation...')
     fs.writeFileSync(texPreparing,'Incomplete seed copy; retry before using this TeX installation.')
-    if(process.platform==='win32'){
-      const copy=launch('tex-setup',path.join(process.env.SystemRoot,'System32/robocopy.exe'),[path.join(root,'runtime/tex'),tex,'/E','/MT:8','/R:0','/W:0','/NFL','/NDL','/NP'])
-      const result=await new Promise((resolve,reject)=>{copy.once('error',reject);copy.once('exit',resolve)})
-      children.delete('tex-setup')
-      if(cancelStartup)throw new Error('Startup cancelled')
-      if(result===null||result>=8)throw new Error('Could not prepare LaTeX; see tex-setup.log')
-    }else fs.cpSync(path.join(root,'runtime/tex'),tex,{recursive:true})
+    const copy=launch('tex-setup',path.join(process.env.SystemRoot,'System32/robocopy.exe'),[path.join(root,'runtime/tex'),tex,'/E','/MT:8','/R:0','/W:0','/NFL','/NDL','/NP'])
+    const result=await new Promise((resolve,reject)=>{copy.once('error',reject);copy.once('exit',resolve)})
+    children.delete('tex-setup')
+    if(cancelStartup)throw new Error('Startup cancelled')
+    if(result===null||result>=8)throw new Error('Could not prepare LaTeX; see tex-setup.log')
   }
-  if(!fs.existsSync(path.join(tex,'texmfs/config/fontconfig/config/fonts.conf'))){
+  if(win&&!fs.existsSync(path.join(tex,'texmfs/config/fontconfig/config/fonts.conf'))){
     console.log('Preparing local font maps and caches...')
     for(const [exe,args] of [['miktex.exe',['fontmaps','configure']],['fc-cache.exe',['-f']]]){
       const cache=spawnSync(path.join(texbin,exe),args,{env,windowsHide:true,encoding:'utf8',timeout:180000})
       if(cache.error||cache.status!==0)throw cache.error||new Error(cache.stderr)
     }
+  }
+  // XeTeX looks fonts up by name in fontconfig: the system's fonts plus TeX Live's.
+  if(!win){
+    const dirs=['opentype','truetype'].map(dir=>`<dir>${path.join(tex,'texmf-dist/fonts',dir).replaceAll('&','&amp;').replaceAll('<','&lt;')}</dir>`)
+    fs.writeFileSync(env.FONTCONFIG_FILE,`<?xml version="1.0"?>\n<fontconfig><include ignore_missing="yes">/etc/fonts/fonts.conf</include>${dirs.join('')}</fontconfig>\n`)
   }
   if(fs.existsSync(texPreparing))fs.unlinkSync(texPreparing)
   fs.writeFileSync(env.SITE_MAINTENANCE_FILE,'')
@@ -185,7 +196,10 @@ try {
   createRequire(import.meta.url)(path.join(upstream,'.pnp.cjs')).setup()
   const require=createRequire(path.join(upstream,'tools/migrations/package.json'))
   const east=require.resolve('east/bin/east')
-  await runNode('migrations',path.join(root,'scripts/service.mjs'),[east,'--es-modules','--adapter',pathToFileURL(path.join(upstream,'tools/migrations/lib/adapter.mjs')).href,'migrate','-t','server-ce'],path.join(upstream,'tools/migrations'))
+  // east resolves an adapter containing path.sep against cwd, then import()s it: Windows needs
+  // a file URL (no backslash, and import() refuses C:\), Linux an absolute path.
+  const adapter=path.join(upstream,'tools/migrations/lib/adapter.mjs')
+  await runNode('migrations',path.join(root,'scripts/service.mjs'),[east,'--es-modules','--adapter',win?pathToFileURL(adapter).href:adapter,'migrate','-t','server-ce'],path.join(upstream,'tools/migrations'))
   timing('migrations')
   progress(4,'Starting the editor','Getting editing, PDF compilation and history ready.')
   const services=[['chat','app.js'],['clsi','app.js'],['docstore','app.js'],['document-updater','app.js'],['filestore','app.js'],['history-v1','app.js'],['notifications','app.ts'],['project-history','app.js'],['real-time','app.js']]
@@ -194,7 +208,7 @@ try {
   await Promise.all([runtime.webPort,3010,3013,3016,3003,3009,3100,3042,3054,3026].map(p=>waitPort(host,p)))
   timing('services')
   progress(5,'Opening your workspace','Almost there. Checking the connection to your editor.')
-  const nginx=fs.readFileSync(path.join(root,'config/nginx.conf'),'utf8').replaceAll('@HOST@',host).replaceAll('@PORT@',String(port)).replaceAll('@WEB_PORT@',String(runtime.webPort)).replaceAll('@PUBLIC@',forward(path.join(upstream,'services/web/public'))).replaceAll('@OUTPUT@',forward(path.join(profile,'data/output'))).replaceAll('@MIME@',forward(path.join(path.dirname(binary('nginx')),'conf/mime.types')))
+  const nginx=fs.readFileSync(path.join(root,'config/nginx.conf'),'utf8').replaceAll('@HOST@',host).replaceAll('@PORT@',String(port)).replaceAll('@WEB_PORT@',String(runtime.webPort)).replaceAll('@PUBLIC@',forward(path.join(upstream,'services/web/public'))).replaceAll('@OUTPUT@',forward(path.join(profile,'data/output'))).replaceAll('@RUNTIME@',win?'native-windows':'native-linux').replaceAll('@MIME@',forward(path.join(path.dirname(binary('nginx')),'conf/mime.types')))
   fs.writeFileSync(path.join(profile,'nginx/nginx.conf'),nginx)
   // Nginx's Windows argv is ANSI; relative ASCII arguments preserve Unicode cwd.
   launch('nginx',binary('nginx'),['-p','./','-c','nginx.conf'],{cwd:path.join(profile,'nginx')})

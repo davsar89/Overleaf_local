@@ -1,0 +1,36 @@
+#!/bin/sh
+# Runs before dpkg unpacks this package. Over an installed copy it asks first, as the
+# Windows installer does (config/installer.nsh): updating an older version defaults to
+# yes; the same or a newer version defaults to no, so an unattended reinstall (no one to
+# ask) changes nothing. Preseed local-overleaf-desktop/overwrite to true to reinstall
+# without asking. A running app is never overwritten.
+set -e
+[ "$1" = upgrade ] || exit 0
+. /usr/share/debconf/confmodule
+app='/opt/Local Overleaf Desktop'
+# Each process's program; where /proc/PID/exe is unreadable (another user's process without
+# CAP_SYS_PTRACE, as in a container), the first word of its command line, which anyone can read.
+for proc in /proc/[0-9]*; do
+  case $({ readlink "$proc/exe" || tr '\0' '\n' <"$proc/cmdline" | head -n 1; } 2>/dev/null) in "$app"/*)
+    db_input critical local-overleaf-desktop/running || true
+    db_go || true
+    echo "Local Overleaf Desktop is running: quit it, then install again. Nothing has been changed." >&2
+    exit 1;;
+  esac
+done
+# The version being installed: dpkg runs this script next to the package's control file.
+version=$(sed -n 's/^Version: //p' "$(dirname "$0")/control")
+if dpkg --compare-versions "$2" lt "$version"; then question=update; else question=overwrite; fi
+q=local-overleaf-desktop/$question
+db_subst $q installed "$2"
+db_subst $q version "$version"
+db_fset $q seen false
+db_input high $q || true
+db_go || true
+db_get $q
+answer=$RET
+db_reset $q # the next install asks with the default again
+if [ "$answer" != true ]; then
+  echo "Local Overleaf Desktop $2 stays installed; $version was not installed. Nothing has been changed." >&2
+  exit 1
+fi

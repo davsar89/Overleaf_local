@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 const [serverRoot,profile,label='current',count='5']=process.argv.slice(2)
 assert(serverRoot&&profile,'Usage: node scripts/check-lifecycle.mjs SERVER_ROOT PROFILE LABEL [RUNS]')
 assert(/^[\w-]+$/.test(label));assert(Number(count)>0&&Number(count)<=10)
-const runtime=JSON.parse(fs.readFileSync(path.join(serverRoot,'config/runtime.json')))
+const config=JSON.parse(fs.readFileSync(path.join(serverRoot,'config/runtime.json'))),runtime={...config,...config[process.platform]}
 const output=path.resolve('.dev-profile/verification');fs.mkdirSync(output,{recursive:true})
 const log=fs.openSync(path.join(output,`lifecycle-${label}.log`),'a')
 const results=[]

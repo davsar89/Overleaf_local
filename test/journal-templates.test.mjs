@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import {convertDocument,detectTemplate,TemplateError} from '../upstream/services/web/app/src/Features/JournalTemplates/JournalTemplateConverter.mjs'
+import {convertDocument,detectTemplate,matchJournal,templateFileName,TemplateError} from '../upstream/services/web/app/src/Features/JournalTemplates/JournalTemplateConverter.mjs'
 
 const fixture=name=>fs.readFileSync(new URL(`fixtures/${name}`,import.meta.url),'utf8')
 const GRL='Geophysical Research Letters'
@@ -54,9 +54,8 @@ test('body text without a heading after the abstract is flagged, since it falls 
 
 test('changing the AGU journal edits only the journal line, plus the fix block once, and the same journal changes nothing', () => {
   const agu=fixture('agu/agujournaltemplate.tex')
-  const {text}=convertDocument(agu,{template:'agu',journal:'JGR: Space Physics'})
-  assert.equal(detectTemplate(agu).needsAguFix,true)
-  assert.equal(detectTemplate(text).needsAguFix,false)
+  const {text,changes}=convertDocument(agu,{template:'agu',journal:'JGR: Space Physics'})
+  assert.deepEqual(changes,['Added the fixes agujournal2019 needs with current LaTeX (tables, and citations with hyperref)','Journal: JGR: Space Physics'])
   const fix=between(text,'% Fixes agujournal2019','\\makeatother')+'\\makeatother\n'
   assert.match(fix,/\\vcenter@text[^]*\\def\\hyper@nopatch@bib\{\}/)
   assert.equal(text.replace(fix,''),agu.replace('\\journalname{Enter journal name here}','\\journalname{JGR: Space Physics}'))
@@ -119,9 +118,11 @@ test('hyperref, geometry and an inline natbib bibliography keep working both way
   assert.ok(plain.indexOf('\\usepackage{apacite}')>plain.indexOf('\\usepackage{hyperref}'))
 })
 
+// Words of `from` missing from `to`; control-sequence and environment names are markup, comments count.
+const words=text=>(text.replace(/\\(?:begin|end)\s*\{[^}]*\}/g,' ').replace(/\\[A-Za-z@]+/g,' ').match(/[\p{L}\p{N}]+/gu)??[]).reduce((m,w)=>m.set(w,(m.get(w)??0)+1),new Map())
+const lost=(from,to)=>{const have=words(to);return [...words(from)].filter(([w,n])=>(have.get(w)??0)<n).map(([w])=>w)}
+
 test('no word of the text is lost in article -> AGU -> article', () => {
-  const words=text=>(text.replace(/\\[A-Za-z@]+/g,' ').match(/[\p{L}\p{N}]+/gu)??[]).reduce((m,w)=>m.set(w,(m.get(w)??0)+1),new Map())
-  const lost=(from,to)=>{const have=words(to);return [...words(from)].filter(([w,n])=>(have.get(w)??0)<n).map(([w])=>w)}
   for(const doc of [blank,preprint,fixture('bibliography.tex')]){
     const agu=convertDocument(doc,{template:'agu',journal:GRL}).text
     assert.deepEqual(lost(doc,agu),[])
@@ -211,8 +212,217 @@ test('an unbalanced brace is left alone instead of swallowing the document', () 
   assert.ok(text.includes('Keep this text.'))
 })
 
+test("a $' title, an empty \\date, natbib with geometry on one line and an AGU preamble title survive", () => {
+  const source=String.raw`\documentclass{article}
+\usepackage{amsmath,natbib,geometry}
+\title{The $k$'s law}
+\date{}
+\begin{document}
+\maketitle
+\citet{k} said.
+\bibliography{refs}
+\end{document}
+`
+  const agu=convertDocument(source,{template:'agu',journal:GRL}).text
+  assert.ok(agu.includes("\\title{The $k$'s law}\n"))
+  assert.equal(agu.match(/\\end\{document\}/g).length,1)
+  const {text}=convertDocument(agu,{template:'article'})
+  assert.match(text,/^\\date\{\}$/m)
+  assert.match(text,/^\\usepackage\{geometry\}$/m)
+  assert.doesNotMatch(text.replace(/^%.*$/gm,''),/natbib/)
+  const preambleTitle='\\documentclass[draft]{agujournal2019}\n\\title{T}\n\\begin{document}\nBody.\n\\end{document}\n'
+  const article=convertDocument(preambleTitle,{template:'article'}).text
+  assert.ok(article.indexOf('\\maketitle')>article.indexOf('\\begin{document}'))
+})
+
 test('documents that cannot be switched say why', () => {
   assert.throws(()=>convertDocument('Just text',{template:'agu',journal:GRL}),TemplateError)
   assert.throws(()=>convertDocument(blank,{template:'agu'}),TemplateError)
   assert.equal(detectTemplate('no class').template,null)
+})
+
+test('journal names are matched however they are written', () => {
+  for(const [written,journal] of [['GRL',GRL],['Geophys. Res. Lett.',GRL],['geophysical research letters',GRL],['{\\it Geophysical Research Letters}',GRL],
+    ['Journal of Geophysical Research: Space Physics','JGR: Space Physics'],['JGR-Oceans','JGR: Oceans'],['JGR: Atmospheres','JGR: Atmospheres'],
+    ['G-Cubed','Geochemistry, Geophysics, Geosystems'],['G3','Geochemistry, Geophysics, Geosystems'],['JAMES','Journal of Advances in Modeling Earth Systems (JAMES)'],
+    ['Paleoceanography','Paleoceanography and Paleoclimatology'],['Earth’s Future',"Earth's Future"],['Geohealth','GeoHealth'],
+    ['Enter journal name here',null],['Journal of Geophysical Research',null],['Nature',null]])
+    assert.equal(matchJournal(written),journal,written)
+})
+
+test('a switch writes next to the document, named for the template', () => {
+  for(const [path,template,expected] of [['main.tex','agu','main_agu.tex'],['main_agu.tex','agu','main_agu.tex'],['main_agu.tex','article','main_article.tex'],
+    ['main_AGU.tex','article','main_article.tex'],['paper/My Paper.v2.TEX','agu','paper/My Paper.v2_agu.TEX'],['main_article.ltx','agu','main_agu.ltx'],['dir.v1/main','agu','dir.v1/main_agu']])
+    assert.equal(templateFileName(path,template),expected,path)
+})
+
+// AGU documents as people write them: older AGU classes, journal abbreviations, article habits inside
+// the AGU class. Each must come out in agujournal2019 for the journal, need nothing on a second pass,
+// and keep every word (but the journal name it replaces and the headings AGU prints itself).
+const variants={
+  'older agujournal class, "GRL", an article title block, natbib, agufull08':[String.raw`\documentclass[draft,linenumbers]{agujournal}
+\usepackage[round]{natbib}
+\journalname{GRL}
+\begin{document}
+\title{Coastal upwelling}
+\author{Ada Lovelace\\University of Bergen\\ada@uib.no}
+\maketitle
+\begin{abstract}
+We measure upwelling.
+\end{abstract}
+\section{Introduction}
+Cold water rises \citep{kim2020}, as \citet{lee2019} showed.
+\section*{Data Availability Statement}
+Data are at Zenodo.
+\section*{Acknowledgements}
+We thank the crew.
+\bibliographystyle{agufull08}
+\bibliography{refs}
+\end{document}
+`,GRL,({text})=>{
+    for(const line of ['\\documentclass[draft,linenumbers]{agujournal2019}','\\journalname{Geophysical Research Letters}','\\authors{Ada Lovelace\\affil{1}}',
+      '\\affiliation{1}{University of Bergen}','\\correspondingauthor{Ada Lovelace}{ada@uib.no}','\\section*{Open Research Section}','\\acknowledgments',
+      '\\section*{Plain Language Summary}','% \\bibliographystyle{agufull08} % agujournal2019 sets the bibliography style'])
+      assert.ok(text.split('\n').includes(line),`missing line: ${line}`)
+    assert.ok(text.includes('Cold water rises \\cite{kim2020}, as \\citeA{lee2019} showed.'))
+    // line numbers come from the class option
+    assert.doesNotMatch(text.replace(/^%.*$/gm,''),/\\maketitle|\\linenumbers|natbib|\\author\{/)
+  }],
+  'agujournal2019 with \\maketitle, two \\journalname lines, apacite with natbibapa, missing title pieces':[String.raw`\documentclass[draft]{agujournal2019}
+\usepackage[natbibapa]{apacite}
+\journalname{Water Resources Research}
+\journalname{JGR: Oceans}
+\draftfalse
+\begin{document}
+\title{Groundwater}
+\authors{A. One\affil{1}}
+\affiliation{1}{Somewhere}
+\maketitle
+\section{Introduction}
+Water flows \citep{x}.
+\section*{Open Research}
+Code at GitHub.
+\section*{Conflict of Interest}
+None.
+\acknowledgments
+Thanks.
+\bibliography{refs}
+\end{document}
+`,'JGR: Oceans',({text})=>{
+    for(const line of ['\\journalname{JGR: Oceans}','% \\journalname{JGR: Oceans} % a second \\journalname','% \\usepackage[natbibapa]{apacite} % agujournal2019 loads apacite itself',
+      '\\linenumbers','\\correspondingauthor{=name=}{=email address=}','% \\maketitle % agujournal2019 has no \\maketitle; its title commands typeset themselves'])
+      assert.ok(text.split('\n').includes(line),`missing line: ${line}`)
+    assert.ok(text.includes('Water flows \\cite{x}.'))
+    // in AGU's order; JGR: Oceans asks for a Plain Language Summary
+    const order=['\\affiliation{1}','\\correspondingauthor','\\begin{keypoints}','\\begin{abstract}','Plain Language Summary','\\section{Introduction}'].map(s=>text.indexOf(s))
+    assert.deepEqual(order,[...order].sort((a,b)=>a-b))
+    assert.ok(!order.includes(-1))
+  }],
+  'AGUTeX':[String.raw`\documentclass[draft,jgrga]{agutex}
+\authorrunninghead{ONE ET AL.}
+\titlerunninghead{OCEAN MIXING}
+\authoraddr{A. One, Somewhere.}
+\begin{document}
+\title{Ocean mixing}
+\authors{A. One\altaffilmark{1} and B. Two\altaffilmark{2}}
+\altaffiltext{1}{First Place.}
+\altaffiltext{2}{Second Place.}
+\begin{abstract}
+Mixing matters.
+\end{abstract}
+\begin{article}
+\section{Introduction}
+Text \cite{k}.
+\begin{acknowledgments}
+We thank B.
+\end{acknowledgments}
+\bibliographystyle{agu08}
+\bibliography{refs}
+\end{article}
+\end{document}
+`,'JGR: Oceans',({text,warnings})=>{
+    for(const line of ['\\documentclass[draft]{agujournal2019}','\\authors{A. One\\affil{1} and B. Two\\affil{2}}','\\affiliation{1}{First Place.}',
+      '\\affiliation{2}{Second Place.}','% \\begin{article} % AGUTeX only, not in agujournal2019','% \\end{article} % AGUTeX only, not in agujournal2019','\\acknowledgments'])
+      assert.ok(text.split('\n').includes(line),`missing line: ${line}`)
+    assert.doesNotMatch(text.replace(/^%.*$/gm,''),/altaffil|authoraddr|runninghead|bibliographystyle/)
+    assert.ok(warnings.some(w=>/AGUTeX/.test(w)))
+  }],
+  'an article that already has an AGU title block':[String.raw`\documentclass{article}
+\providecommand{\authors}[1]{#1}
+\title{Sea ice}
+\begin{document}
+\authors{C. Three}
+\maketitle
+Ice melts.
+\end{document}
+`,GRL,({text})=>{
+    assert.equal(text.match(/^\\authors\{/gm).length,1)
+    assert.ok(text.indexOf('\\title{Sea ice}')>text.indexOf('\\begin{document}'))
+    assert.ok(text.indexOf('\\title{Sea ice}')<text.indexOf('\\authors{C. Three}'))
+    assert.match(text,/^% \\documentclass\{article\} % kept for the article version$/m)
+  }],
+  'a byte order mark, CRLF lines and no final newline':['\uFEFF'+blank.replace(/\n/g,'\r\n').trimEnd(),GRL,({text})=>{
+    assert.ok(!text.includes('\r'))
+    assert.ok(text.includes('\\section{Introduction}\nUpwelling brings cold water up, as \\cite{smith} showed.'))
+  }],
+  'a commented-out class and journal, four key points, "Competing interests"':[String.raw`% \documentclass{article}
+\documentclass{agujournal2019}
+% \journalname{GRL}
+\begin{document}
+\title{T}
+\authors{A. Author}
+\affiliation{1}{Place}
+\correspondingauthor{A. Author}{a@b.org}
+\begin{keypoints}
+\item One.
+\item Two.
+\item Three.
+\item Four.
+\end{keypoints}
+\begin{abstract}
+Abstract.
+\end{abstract}
+\section{Intro}
+Text.
+\section*{Open Research}
+Data.
+\section*{Competing interests}
+None.
+\acknowledgments
+Thanks.
+\end{document}
+`,'Tectonics',({text,changes,warnings})=>{
+    assert.ok(text.includes('% \\journalname{GRL}\n'))
+    assert.match(text,/^\\journalname\{Tectonics\}$/m)
+    // Tectonics asks for no Plain Language Summary, and the rest is there
+    assert.doesNotMatch(text,/Plain Language Summary|=enter|Conflict of Interest/)
+    assert.deepEqual(changes,['Added \\linenumbers: AGU asks for line numbers','Added the fixes agujournal2019 needs with current LaTeX (tables, and citations with hyperref)','Journal: Tectonics'])
+    assert.ok(warnings.some(w=>/up to three key points/.test(w)))
+  }],
+  '\\RequirePackage{natbib}':[String.raw`\documentclass{article}
+\RequirePackage[numbers]{natbib}
+\begin{document}
+\section{Intro}
+Text \citep{a}.
+\end{document}
+`,GRL,({text})=>{
+    assert.match(text,/^% \\RequirePackage\[numbers\]\{natbib\} % agujournal2019 loads apacite for citations$/m)
+    assert.ok(text.includes('Text \\cite{a}.'))
+  }],
+}
+
+test('AGU variants come out in agujournal2019, need nothing on a second pass and lose no word', () => {
+  for(const [name,[source,journal,check]] of Object.entries(variants)){
+    const result=convertDocument(source,{template:'agu',journal})
+    const {template,documentClass,journal:detected}=detectTemplate(result.text)
+    assert.deepEqual([template,documentClass,detected],['agu','agujournal2019',journal],name)
+    const again=convertDocument(result.text,{template:'agu',journal})
+    assert.equal(again.text,result.text,`${name}: a second pass changes it`)
+    assert.deepEqual(again.changes,[],name)
+    const kept=source.replace(/\\journalname\{[^}]*\}/g,'').replace(/\\section\*?\{Acknowledge?ments?\}/g,'')
+    assert.deepEqual(lost(kept,result.text),[],name)
+    check(result)
+  }
+  assert.deepEqual(detectTemplate(variants['older agujournal class, "GRL", an article title block, natbib, agufull08'][0]),
+    {template:'agu',documentClass:'agujournal',journal:GRL,journalText:'GRL'})
 })

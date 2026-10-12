@@ -719,6 +719,23 @@
   overflow: hidden;
 }
 
+// The main document: semi-bold, with a small home icon after its name.
+.file-tree-root-doc .item-name {
+  font-weight: 600;
+}
+
+.file-tree-root-doc-icon {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: var(--spacing-02);
+
+  .material-symbols {
+    font-size: 16px;
+    opacity: 0.7;
+  }
+}
+
 .btn.modal-new-file-mode {
   justify-content: left;
   text-align: left;

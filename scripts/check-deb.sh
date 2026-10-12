@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Installs the .deb with apt in clean Ubuntu containers (22.04 and 24.04 by default) and
+# checks the installed app as a normal user: the services start from /opt, the HTTP check
+# passes (compile, SyncTeX, history, latexindent, template switch) and every TeX check
+# passes from the install path with its spaces. Then, over the installed copy: the same
+# version is refused unless confirmed, an update installs and keeps the projects, a
+# downgrade is refused, and nothing is replaced while the app runs. Last, the Electron
+# window opens the editor (Xvfb; screenshot in dist/). Run scripts/build-deb.sh first.
+#   bash scripts/check-deb.sh [ubuntu:22.04 ubuntu:24.04 ...]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export MSYS_NO_PATHCONV=1 # Git Bash on Windows would rewrite the /opt paths below
+dist="$(pwd -W 2>/dev/null || pwd)/dist" # Docker Desktop wants C:/... for a mount
+deb=$(basename "$(ls dist/local-overleaf-desktop_*_amd64.deb | tail -1)")
+images=("$@"); [ ${#images[@]} -gt 0 ] || images=(ubuntu:22.04 ubuntu:24.04)
+for image in "${images[@]}"; do
+  name=overleaf-desktop-deb-check-${image//[:.]/-}
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  # seccomp=unconfined lets Chromium's sandbox create its namespaces, as on a desktop.
+  docker run -d --name "$name" --security-opt seccomp=unconfined -v "$dist:/dist:ro" "$image" sleep infinity >/dev/null
+  echo "== $image: $deb"
+  docker exec -i -e deb="/dist/$deb" "$name" bash -s <<'EOF'
+set -euo pipefail
+server='/opt/Local Overleaf Desktop/resources/server'
+node="$server/runtime/node/node-v24.20.0-linux-x64/bin/node"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq && apt-get install -y -qq "$deb" xvfb xauth imagemagick >/tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; exit 1; }
+echo "installed $(dpkg-query -W -f='${Version}, ${Installed-Size} KiB' local-overleaf-desktop)"
+useradd -m tester
+user(){ runuser -u tester -- env HOME=/home/tester "$@"; }
+start(){ user "$node" "$server/scripts/start.mjs" >/tmp/server.log 2>&1 & for i in $(seq 300); do grep -q '^READY' /tmp/server.log && break; sleep 1; done; grep '^\[timing\] workspace' /tmp/server.log || { tail -30 /tmp/server.log; exit 1; }; }
+start
+# As root, like the TeX check below: it saves receipts next to the scripts, inside /opt.
+result=$("$node" "$server/scripts/check.mjs" | tail -1); echo "$result"
+project=$(echo "$result" | sed 's/.*"projectId":"\([0-9a-f]*\)".*/\1/')
+user "$node" "$server/scripts/stop.mjs" | tail -1
+# As root: the TeX check writes its documents next to the scripts, inside /opt.
+"$node" "$server/scripts/check-tex.mjs" | sed 's/^/  /'
+
+# The same version again, with no one to ask: refused, and the app is left as it was.
+if dpkg -i "$deb" >/tmp/same.log 2>&1; then echo 'same version was overwritten without consent'; exit 1; fi
+grep -q 'Nothing has been changed' /tmp/same.log && dpkg -s local-overleaf-desktop | grep -q '^Status: install ok installed' && [ -x /usr/bin/local-overleaf-desktop ]
+echo 'same version: refused without consent'
+echo 'local-overleaf-desktop local-overleaf-desktop/overwrite boolean true' | debconf-set-selections
+dpkg -i "$deb" >/dev/null && echo 'same version: overwritten once confirmed'
+# An update: this package with a higher version installs without being asked to confirm.
+dpkg-deb -R "$deb" /tmp/next && sed -i 's/^Version: .*/&.1/' /tmp/next/DEBIAN/control && dpkg-deb -Znone -b /tmp/next /tmp/next.deb >/dev/null && rm -rf /tmp/next
+dpkg -i /tmp/next.deb >/dev/null && echo "updated to $(dpkg-query -W -f='${Version}' local-overleaf-desktop)"
+start
+user "$node" -e "fetch('http://localhost:8784/project/$project').then(r=>{console.log('project from before the update: HTTP '+r.status);process.exit(r.status===200?0:1)})"
+if dpkg -i "$deb" >/tmp/running.log 2>&1; then echo 'replaced while running'; exit 1; fi
+grep -q 'is running' /tmp/running.log && echo 'while the app runs: refused'
+user "$node" "$server/scripts/stop.mjs" | tail -1
+if dpkg -i "$deb" >/dev/null 2>&1; then echo 'downgraded without consent'; exit 1; fi
+echo 'downgrade: refused without consent'
+
+# The window, as a desktop user starts it.
+cd /home/tester
+user xvfb-run -a -s '-screen 0 1450x980x24' local-overleaf-desktop >/tmp/electron.log 2>&1 &
+log=/home/tester/.local/share/LocalOverleafDesktop/logs/desktop.log
+for i in $(seq 300); do grep -q 'Loaded http://localhost:8784/project' "$log" 2>/dev/null && break; sleep 1; done
+sleep 5; grep 'Loaded http' "$log" | tail -1 || { tail -20 /tmp/electron.log; exit 1; }
+DISPLAY=$(ls /tmp/.X11-unix | sed 's/^X/:/' | head -1) XAUTHORITY=$(ls /tmp/xvfb-run.*/Xauthority | head -1) import -window root /tmp/window.png
+EOF
+  docker cp "$name:/tmp/window.png" "dist/deb-window-${image//[:.]/-}.png"
+  docker rm -f "$name" >/dev/null
+  echo "== $image: passed (dist/deb-window-${image//[:.]/-}.png)"
+done

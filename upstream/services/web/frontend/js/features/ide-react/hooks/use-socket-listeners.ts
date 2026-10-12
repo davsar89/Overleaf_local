@@ -136,6 +136,19 @@ function useSocketListeners() {
     )
   )
 
+  // the main document set elsewhere: the template switcher, a History
+  // restore, another window
+  useSocketListener(
+    socket,
+    'rootDocUpdated',
+    useCallback(
+      (payload: string) => {
+        updateProject({ rootDocId: payload })
+      },
+      [updateProject]
+    )
+  )
+
   useSocketListener(
     socket,
     'projectNameUpdated',

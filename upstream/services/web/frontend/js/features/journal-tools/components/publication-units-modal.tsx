@@ -18,11 +18,9 @@ import { useFeatureFlag } from '@/shared/context/split-test-context'
 import { useProjectContext } from '@/shared/context/project-context'
 import { useDetachCompileContext } from '@/shared/context/detach-compile-context'
 import { useEditorManagerContext } from '@/features/ide-react/context/editor-manager-context'
-import { useEditorOpenDocContext } from '@/features/ide-react/context/editor-open-doc-context'
 import { useFileTreePathContext } from '@/features/file-tree/contexts/file-tree-path'
 import useAbortController from '@/shared/hooks/use-abort-controller'
 import { signalWithTimeout } from '@/utils/abort-signal'
-import { isMainFile } from '@/features/pdf-preview/util/editor-files'
 import { debugConsole } from '@/utils/debugging'
 import {
   analyzeLatexFile,
@@ -55,7 +53,6 @@ function PublicationUnitsContent({ handleHide }: { handleHide: () => void }) {
   const { projectSnapshot, project } = useProjectContext()
   const rootDocId = project?.rootDocId
   const { openDocs } = useEditorManagerContext()
-  const { currentDocument } = useEditorOpenDocContext()
   const { pathInFolder } = useFileTreePathContext()
   const { fileList } = useDetachCompileContext()
   const { signal } = useAbortController()
@@ -68,12 +65,8 @@ function PublicationUnitsContent({ handleHide }: { handleHide: () => void }) {
       await openDocs.awaitBufferedOps(signalWithTimeout(signal, 5000))
       await projectSnapshot.refresh()
       if (signal.aborted) return
-      // The file a compile uses: the open document if it is a main file
-      const docId =
-        currentDocument && isMainFile(currentDocument.getSnapshot())
-          ? currentDocument.doc_id
-          : rootDocId
-      const path = docId ? pathInFolder(docId) : null
+      // The file a compile uses (use-root-doc.ts)
+      const path = rootDocId ? pathInFolder(rootDocId) : null
       if (!path) {
         setError(t('pu_no_main_document'))
         return
@@ -97,16 +90,7 @@ function PublicationUnitsContent({ handleHide }: { handleHide: () => void }) {
       debugConsole.error(error)
       setError(t('generic_something_went_wrong'))
     })
-  }, [
-    t,
-    signal,
-    openDocs,
-    projectSnapshot,
-    currentDocument,
-    rootDocId,
-    pathInFolder,
-    fileList,
-  ])
+  }, [t, signal, openDocs, projectSnapshot, rootDocId, pathInFolder, fileList])
 
   return (
     <>

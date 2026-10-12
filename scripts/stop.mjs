@@ -3,7 +3,7 @@ import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 // Same profile resolution as start.mjs.
-const profile=path.resolve(process.env.OVERLEAF_DESKTOP_PROFILE || (process.argv.includes('--dev')?path.join(root,'.dev-profile'):path.join(process.env.LOCALAPPDATA || process.env.HOME,'LocalOverleafDesktop')))
+const profile=path.resolve(process.env.OVERLEAF_DESKTOP_PROFILE || (process.argv.includes('--dev')?path.join(root,'.dev-profile'):process.platform==='win32'?path.join(process.env.LOCALAPPDATA,'LocalOverleafDesktop'):path.join(process.env.XDG_DATA_HOME||path.join(process.env.HOME,'.local/share'),'LocalOverleafDesktop')))
 const control=JSON.parse(fs.readFileSync(path.join(profile,'control.json')))
 // The launcher answers once documents are saved, or refuses (409) and keeps running.
 const response=await fetch(`http://127.0.0.1:${control.port}/stop`,{method:'POST',headers:{authorization:`Bearer ${control.token}`}})

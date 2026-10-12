@@ -30,13 +30,15 @@ import {
   TemplateError,
   convertDocument,
   detectTemplate,
+  templateFileName,
 } from './JournalTemplateConverter.mjs'
 
 // The editor shows no "updated externally" popup for this source
 // (editor-manager-context.tsx).
 const SOURCE = 'journal-template'
-// Every switch first labels the version before it in History; these labels
-// are the undo stack that revert pops.
+// A switch that overwrites a document first labels the version before it in
+// History, naming the file at the end ("... [main_agu.tex]"); these labels are
+// the undo stack that revert pops.
 const LABEL_PREFIX = 'Template change: '
 const TEMPLATE_DIR = Path.join(
   import.meta.dirname,
@@ -121,33 +123,69 @@ function formatLabel(label) {
     : null
 }
 
+/** The file a label names, or null for labels made before they named one. */
+function labelPath(/** @type {Label} */ label) {
+  const at = label.comment.lastIndexOf(' [')
+  return at !== -1 && label.comment.endsWith(']')
+    ? label.comment.slice(at + 2, -1)
+    : null
+}
+
 /** @param {ReturnType<typeof detectTemplate>} detected */
 function describe({ template, documentClass, journal }) {
   if (template === 'agu') {
-    return journal ? `${TEMPLATES.agu.name} (${journal})` : TEMPLATES.agu.name
+    const notes = [
+      journal,
+      documentClass !== 'agujournal2019' && `${documentClass} class`,
+    ].filter(Boolean)
+    return notes.length
+      ? `${TEMPLATES.agu.name} (${notes.join(', ')})`
+      : TEMPLATES.agu.name
   }
-  return template === 'article' ? TEMPLATES.article.name : `${documentClass}`
+  return documentClass === 'article'
+    ? TEMPLATES.article.name
+    : `${documentClass}`
 }
 
 /**
+ * The doc, file or folder at a path (matched as ProjectLocator does, ignoring
+ * case, so main_AGU.tex is found for main_agu.tex), or null.
  * @param {string} projectId
  * @param {string} path
+ * @returns {Promise<{id: string, type: 'doc'|'file'|'folder'} | null>}
  */
-async function projectHasPath(projectId, path) {
+async function findEntity(projectId, path) {
   try {
-    await ProjectLocator.promises.findElementByPath({
+    const { element, type } = await ProjectLocator.promises.findElementByPath({
       project_id: projectId,
       path,
     })
-    return true
+    return { id: element._id.toString(), type }
   } catch (err) {
-    if (err instanceof Errors.NotFoundError) return false
+    if (err instanceof Errors.NotFoundError) return null
     throw err
   }
 }
 
 /**
- * The main document's template, the journals and the newest switch to revert.
+ * Where a switch of the main document to `template` writes: main_agu.tex
+ * next to main.tex, or the document itself when that is it already.
+ * @param {string} projectId
+ * @param {{id: string, path: string}} doc
+ * @param {'agu'|'article'} template
+ */
+async function findTarget(projectId, doc, template) {
+  const path = templateFileName(doc.path, template)
+  const entity = await findEntity(projectId, `/${path}`)
+  return entity?.id === doc.id.toString()
+    ? { path: doc.path, entity, inPlace: true }
+    : { path, entity, inPlace: false }
+}
+
+/**
+ * The main document's template, where each switch would write, what an AGU
+ * document lacks or does differently from AGU's template, the journals and the
+ * newest change to revert.
  * @param {Request} req
  * @param {Response} res
  */
@@ -158,17 +196,46 @@ async function getState(req, res) {
     getRootDoc(projectId),
     getTemplateLabels(projectId),
   ])
+  const current = doc ? detectTemplate(doc.text) : null
+  /** @type {Record<string, {path: string, exists: boolean, inPlace: boolean}>} */
+  const targets = {}
+  if (doc) {
+    for (const template of /** @type {const} */ (['agu', 'article'])) {
+      const { path, entity, inPlace } = await findTarget(
+        projectId,
+        doc,
+        template
+      )
+      targets[template] = { path, exists: entity != null, inPlace }
+    }
+  }
+  let corrections = null
+  if (doc && current?.template === 'agu' && current.journal) {
+    try {
+      corrections = convertDocument(doc.text, {
+        template: 'agu',
+        journal: current.journal,
+      }).changes
+    } catch (err) {
+      if (!(err instanceof TemplateError)) throw err
+    }
+  }
   res.json({
     rootDocPath: doc?.path ?? null,
-    current: doc ? detectTemplate(doc.text) : null,
+    current,
+    targets: doc ? targets : null,
+    corrections,
     journals: AGU_JOURNALS,
     lastChange: formatLabel(labels[0]),
   })
 }
 
 /**
- * Converts the main document to another template or AGU journal, after
- * labelling the version before it in History.
+ * Converts the main document to another template or AGU journal. The result
+ * goes to main_agu.tex (main_article.tex) next to it, which becomes the main
+ * document, so the original stays as it is; a document named so already is
+ * edited in place. A document that is overwritten is first labelled in
+ * History.
  * @param {Request} req
  * @param {Response} res
  */
@@ -190,32 +257,44 @@ async function switchTemplate(req, res) {
   if (result.text === doc.text) {
     return res.json({ unchanged: true, changes: [], warnings: [] })
   }
+  const { path, entity, inPlace } = await findTarget(
+    projectId,
+    doc,
+    body.template
+  )
+  if (entity && entity.type !== 'doc') {
+    return res.status(409).json({
+      message: `The project already has a ${entity.type === 'file' ? 'file' : 'folder'} named ${path}; rename it, then switch again.`,
+    })
+  }
 
   // The revert point comes first: if it cannot be made, nothing changes.
   // /version processes the queued updates, so it includes the latest edits.
-  const historyUrl = `${settings.apis.project_history.url}/project/${projectId}`
-  const { version } = await fetchJson(`${historyUrl}/version`)
-  const [from, to] = [doc.text, result.text].map(text =>
-    describe(detectTemplate(text))
-  )
-  const label = await fetchJson(`${historyUrl}/labels`, {
-    method: 'POST',
-    json: {
-      // the same template and journal: only the fix block was added
-      comment: `${LABEL_PREFIX}${from === to ? `${to}: ${result.changes.join('; ')}` : `${from} → ${to}`}`,
-      version,
-      user_id: userId,
-    },
-  })
+  if (entity) {
+    const historyUrl = `${settings.apis.project_history.url}/project/${projectId}`
+    const { version } = await fetchJson(`${historyUrl}/version`)
+    const [from, to] = [doc.text, result.text].map(text =>
+      describe(detectTemplate(text))
+    )
+    await fetchJson(`${historyUrl}/labels`, {
+      method: 'POST',
+      json: {
+        // the same template and journal: only corrections
+        comment: `${LABEL_PREFIX}${from === to ? `${to}: ${result.changes.join('; ')}` : `${from} → ${to}`} [${path}]`,
+        version,
+        user_id: userId,
+      },
+    })
+  }
 
-  // The class and package files go next to the main document, where latexmk
-  // -cd makes TeX look; a file the project already has there is kept.
-  const folder = Path.posix.dirname(`/${doc.path}`)
+  // The class and package files go next to the document, where latexmk -cd
+  // makes TeX look; a file the project already has there is kept.
+  const folder = Path.posix.dirname(`/${path}`)
   const added = []
   const kept = []
   for (const name of TEMPLATES[body.template].files) {
-    const path = Path.posix.join(folder, name)
-    if (await projectHasPath(projectId, path)) {
+    const filePath = Path.posix.join(folder, name)
+    if (await findEntity(projectId, filePath)) {
       kept.push(name)
       continue
     }
@@ -225,7 +304,7 @@ async function switchTemplate(req, res) {
     )
     await EditorController.promises.upsertDocWithPath(
       projectId,
-      path,
+      filePath,
       text.split('\n'),
       SOURCE,
       userId
@@ -233,18 +312,33 @@ async function switchTemplate(req, res) {
     added.push(name)
   }
 
-  // ponytail: the document is read above and replaced here, two calls apart;
+  // ponytail: the document is read above and written here, a few calls apart;
   // an edit landing in between is overwritten. Fine for a single-user app with
   // the dialog open; a version-checked setDocument would close the gap.
   // trackChanges false: the switch never becomes a tracked change.
-  await DocumentUpdaterHandler.promises.setDocument(
-    projectId,
-    doc.id,
-    userId,
-    result.text.split('\n'),
-    SOURCE,
-    false
-  )
+  const lines = result.text.split('\n')
+  let docId = entity?.id
+  if (docId) {
+    await DocumentUpdaterHandler.promises.setDocument(
+      projectId,
+      docId,
+      userId,
+      lines,
+      SOURCE,
+      false
+    )
+  } else {
+    const created = await EditorController.promises.upsertDocWithPath(
+      projectId,
+      `/${path}`,
+      lines,
+      SOURCE,
+      userId
+    )
+    docId = created.doc._id.toString()
+  }
+  // emits rootDocUpdated, which moves the editor's main document too
+  if (!inPlace) await EditorController.promises.setRootDoc(projectId, docId)
 
   const changes = [...result.changes]
   if (added.length) changes.push(`Added ${added.join(' and ')}`)
@@ -252,14 +346,17 @@ async function switchTemplate(req, res) {
   res.json({
     changes,
     warnings: result.warnings,
-    lastChange: formatLabel(label),
+    path,
+    docId,
+    created: !entity,
+    previous: inPlace ? null : doc.path,
   })
 }
 
 /**
- * Restores the main document to its text at a template change's label, then
- * removes the label, so the next revert reaches the change before it. Added
- * class and package files stay.
+ * Restores the document a template change overwrote to its text at that
+ * change's label, then removes the label, so the next revert reaches the
+ * change before it. Added files, and the main document setting, stay.
  * @param {Request} req
  * @param {Response} res
  */
@@ -275,26 +372,38 @@ async function revert(req, res) {
       .status(404)
       .json({ message: 'That template change is no longer in History.' })
   }
-  const doc = await getRootDoc(projectId)
-  if (!doc) return res.status(422).json({ message: NO_ROOT_DOC })
+  // labels made before they named their file changed the main document
+  let path = labelPath(label)
+  let entity = path && (await findEntity(projectId, `/${path}`))
+  if (!path) {
+    const doc = await getRootDoc(projectId)
+    if (!doc) return res.status(422).json({ message: NO_ROOT_DOC })
+    path = doc.path
+    entity = { id: doc.id.toString(), type: 'doc' }
+  }
+  if (!entity || entity.type !== 'doc') {
+    return res.status(409).json({
+      message: `${path} is no longer in the project; restore it from History instead.`,
+    })
+  }
 
   const historyUrl = `${settings.apis.project_history.url}/project/${projectId}`
   let text
   try {
     text = await fetchString(
-      `${historyUrl}/version/${label.version}/${encodeURIComponent(doc.path)}`
+      `${historyUrl}/version/${label.version}/${encodeURIComponent(path)}`
     )
   } catch (err) {
     if (err instanceof RequestFailedError && err.response.status === 404) {
       return res.status(409).json({
-        message: `${doc.path} did not exist at that change; restore the main document from History instead.`,
+        message: `${path} did not exist at that change; restore it from History instead.`,
       })
     }
     throw err
   }
   await DocumentUpdaterHandler.promises.setDocument(
     projectId,
-    doc.id,
+    entity.id,
     userId,
     text.split('\n'),
     SOURCE,

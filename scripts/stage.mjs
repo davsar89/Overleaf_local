@@ -36,7 +36,7 @@ function sourceFilter(file){
  if('services/clsi/test/smoke/js/SmokeTests.js'.startsWith(rel))return true
  if(/(^|\/)(test|tests|cypress|\.git|\.cache|logs|coverage)(\/|$)/.test(rel)||rel.endsWith('.log'))return false
  // Native object files are build-only; their long paths also break NSIS upgrades.
- if(/^\.yarn\/unplugged\/.*\/build\/Release\/obj(?:\/|$)/.test(rel))return false
+ if(/^\.yarn\/unplugged\/.*\/build\/Release\/(obj|obj\.target|\.deps)(?:\/|$)/.test(rel))return false
  if(rel.startsWith('.yarn/cache/'))return archives.has(path.basename(file))
  if(rel.startsWith('.yarn/unplugged/'))return unplugged.has(rel.split('/')[2])
  return true
@@ -46,11 +46,14 @@ fs.cpSync(source,path.join(stage,'upstream'),{recursive:true,filter:sourceFilter
 for(const asset of assets)if(!fs.existsSync(path.join(stage,'upstream',publicPrefix,asset)))throw new Error(`Missing frontend asset: ${asset}`)
 for(const dir of ['scripts','config'])fs.cpSync(path.join(root,dir),path.join(stage,dir),{recursive:true})
 fs.cpSync(path.join(root,'test/fixtures'),path.join(stage,'test/fixtures'),{recursive:true})
-fs.cpSync(path.join(root,'runtime'),path.join(stage,'runtime'),{recursive:true,filter:file=>{
+// TeX Live's bin holds relative symlinks; by default cpSync would point them at this checkout.
+fs.cpSync(path.join(root,'runtime'),path.join(stage,'runtime'),{recursive:true,verbatimSymlinks:true,filter:file=>{
  const rel=path.relative(path.join(root,'runtime'),file).replaceAll('\\','/')
  if(/(^|\/)(yarn|miktexsetup)(\/|$)/.test(rel)||/\.pdb$/.test(rel))return false
- if(/mongo\/.+\/bin\/(mongos\.exe|vc_redist\.x64\.exe|Install-Compass\.ps1)$/.test(rel))return false
+ if(/mongo\/.+\/bin\/(mongos(\.exe)?|vc_redist\.x64\.exe|Install-Compass\.ps1|install_compass)$/.test(rel))return false
  if(/node\/.+\/node_modules/.test(rel))return false
+ // Linux Node: headers, docs, and npm's links into the dropped node_modules
+ if(/node\/[^/]+\/(include|share)(\/|$)/.test(rel)||/node\/[^/]+\/bin\/(npm|npx|corepack)$/.test(rel))return false
  if(/perl\/(cpan|data)(\/|$)/.test(rel))return false
  if(/perl\/c\/(lib|include|share)(\/|$)/.test(rel))return false
  if(/perl\/c\/bin\/[^/]+$/.test(rel)&&!rel.endsWith('.dll'))return false
@@ -60,7 +63,7 @@ fs.cpSync(path.join(root,'runtime'),path.join(stage,'runtime'),{recursive:true,f
 }})
 // MiKTeX obtains an anonymous, short-lived repository API token. Never ship it.
 function scrub(dir){for(const item of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,item.name);if(item.isDirectory())scrub(p);else if(/\.ini$/.test(p)){const text=fs.readFileSync(p,'utf8');fs.writeFileSync(p,text.replace(/^AuthToken(?:NotValidAfter)?=.*\r?\n/gm,''))}}}
-scrub(path.join(stage,'runtime/tex/texmfs/config'))
+if(fs.existsSync(path.join(stage,'runtime/tex/texmfs/config')))scrub(path.join(stage,'runtime/tex/texmfs/config'))
 if(process.platform==='win32'){
  const installed=path.join(process.env.LOCALAPPDATA,'Programs/Local Overleaf Desktop/resources/server')
  for(const file of fs.readdirSync(stage,{recursive:true}))if(path.join(installed,file).length>=260)throw new Error(`Installer path is too long: ${file}`)

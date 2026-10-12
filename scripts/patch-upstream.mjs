@@ -28,8 +28,6 @@ const resourceWriter=path.join(root,'upstream/services/clsi/app/js/ResourceWrite
 if(!fs.readFileSync(resourceWriter,'utf8').includes('desktop-runtime/paths.mjs'))fs.writeFileSync(resourceWriter,"import {resolveResourcePath} from '../../../../libraries/desktop-runtime/paths.mjs'\n"+fs.readFileSync(resourceWriter,'utf8'))
 // Unused legacy native addon: the live file detectors use the existing file-type package.
 const webfile=path.join(root,'upstream/services/web/package.json');const pkg=JSON.parse(fs.readFileSync(webfile));delete pkg.dependencies.mmmagic;fs.writeFileSync(webfile,JSON.stringify(pkg,null,2)+'\n')
-const helper=path.join(root,'upstream/libraries/desktop-runtime');fs.mkdirSync(helper,{recursive:true})
-fs.writeFileSync(path.join(helper,'process.mjs'),`import {spawnSync} from 'node:child_process'\nexport function killProcessTree(pid, signal='SIGTERM') {\n  if(!Number.isInteger(pid)||pid<=0)throw new Error('Invalid child PID')\n  if(process.platform==='win32'){const r=spawnSync('taskkill.exe',['/PID',String(pid),'/T','/F'],{windowsHide:true});if(r.error)throw r.error}\n  else process.kill(-pid,signal)\n}\n`)
 for(const file of ['upstream/services/clsi/app/js/LocalCommandRunner.js','upstream/services/filestore/app/js/SafeExec.js']){
  const p=path.join(root,file);let s=fs.readFileSync(p,'utf8')
  if(!s.includes('desktop-runtime/process.mjs'))s="import {killProcessTree} from '../../../../libraries/desktop-runtime/process.mjs'\n"+s

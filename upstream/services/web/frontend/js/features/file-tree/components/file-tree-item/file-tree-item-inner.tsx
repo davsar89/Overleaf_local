@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import classNames from 'classnames'
 import scrollIntoViewIfNeeded from 'scroll-into-view-if-needed'
 
@@ -13,6 +14,9 @@ import { useFeatureFlag } from '@/shared/context/split-test-context'
 import { useFileTreeSelectable } from '../../contexts/file-tree-selectable'
 import { useFileTreeActionable } from '../../contexts/file-tree-actionable'
 import { useDragDropManager } from 'react-dnd'
+import { useProjectContext } from '@/shared/context/project-context'
+import MaterialIcon from '@/shared/components/material-icon'
+import OLTooltip from '@/shared/components/ol/ol-tooltip'
 
 function FileTreeItemInner({
   id,
@@ -33,6 +37,8 @@ function FileTreeItemInner({
   const { setContextMenuCoords } = useFileTreeMainContext()
   const { isRenaming } = useFileTreeActionable()
   const { selectedEntityIds } = useFileTreeSelectable()
+  // the document a compile uses (use-root-doc.ts)
+  const isRootDoc = useProjectContext().project?.rootDocId === id
 
   const hasMenu =
     !fileTreeReadOnly && isSelected && selectedEntityIds.size === 1
@@ -95,6 +101,7 @@ function FileTreeItemInner({
       <div
         className={classNames('entity-name', 'entity-name-react', {
           'file-tree-has-beta-badge': showMarkdownBadge,
+          'file-tree-root-doc': isRootDoc,
         })}
         role="presentation"
         ref={itemRef}
@@ -105,6 +112,8 @@ function FileTreeItemInner({
           icons={icons}
           onClick={onClick}
           setIsDraggable={setIsDraggable}
+          isRootDoc={isRootDoc}
+          id={id}
         />
         {showMarkdownBadge && (
           <div className="file-tree-beta-badge text-white">
@@ -126,13 +135,18 @@ const FileTreeItemIconsAndName = ({
   icons,
   onClick,
   setIsDraggable,
+  isRootDoc,
+  id,
 }: {
   name: string
   isSelected: boolean
   icons?: ReactNode
   onClick?: () => void
   setIsDraggable: (isDraggable: boolean) => void
+  isRootDoc: boolean
+  id: string
 }) => {
+  const { t } = useTranslation()
   return onClick ? (
     <button className="file-tree-entity-button" onClick={onClick}>
       {icons}
@@ -150,6 +164,20 @@ const FileTreeItemIconsAndName = ({
         isSelected={isSelected}
         setIsDraggable={setIsDraggable}
       />
+      {isRootDoc && (
+        <OLTooltip
+          id={`file-tree-root-doc-${id}`}
+          description={t('main_document_compiled')}
+          overlayProps={{ placement: 'right' }}
+        >
+          <span className="file-tree-root-doc-icon">
+            <MaterialIcon
+              type="home"
+              accessibilityLabel={t('main_document_compiled')}
+            />
+          </span>
+        </OLTooltip>
+      )}
     </div>
   )
 }

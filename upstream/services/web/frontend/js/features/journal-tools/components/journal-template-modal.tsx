@@ -32,6 +32,10 @@ type Template = 'article' | 'agu'
 
 type TemplateChange = { id: string; description: string; createdAt: string }
 
+// Where a switch writes: main_agu.tex next to main.tex, or the main document
+// itself (inPlace)
+type Target = { path: string; exists: boolean; inPlace: boolean }
+
 // GET /project/:id/journal-template (JournalTemplateController.mjs)
 type TemplateState = {
   rootDocPath: string | null
@@ -39,14 +43,23 @@ type TemplateState = {
     template: Template | null
     documentClass: string | null
     journal: string | null
-    needsAguFix: boolean
+    journalText: string | null
   } | null
+  targets: Record<Template, Target> | null
+  // for an AGU main document: what differs from AGU's template
+  corrections: string[] | null
   journals: string[]
   lastChange: TemplateChange | null
 }
 
 type Outcome =
-  | { kind: 'switched'; changes: string[]; warnings: string[] }
+  | {
+      kind: 'switched'
+      changes: string[]
+      warnings: string[]
+      path: string
+      previous: string | null
+    }
   | { kind: 'unchanged' }
   | { kind: 'reverted'; description: string }
 
@@ -54,7 +67,7 @@ type Outcome =
 function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
   const { t } = useTranslation()
   const { projectId } = useProjectContext()
-  const { openDocs } = useEditorManagerContext()
+  const { openDocs, openDocWithId } = useEditorManagerContext()
   const { signal } = useAbortController()
   const [state, setState] = useState<TemplateState | null>(null)
   const [template, setTemplate] = useState<Template>('agu')
@@ -63,6 +76,17 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
   const [confirmingRevert, setConfirmingRevert] = useState(false)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // A new document reaches the file tree by a socket event, which can come
+  // after the reply: it opens once the tree has it.
+  const [docToOpen, setDocToOpen] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (docToOpen) {
+      openDocWithId(docToOpen)
+        .then(doc => doc && setDocToOpen(null))
+        .catch(debugConsole.error)
+    }
+  }, [docToOpen, openDocWithId])
 
   const load = useCallback(async () => {
     const state = await getJSON<TemplateState>(
@@ -76,7 +100,7 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
   useEffect(() => {
     load()
       .then(({ current, journals }) => {
-        // AGU is preselected: to switch to it, or to change its journal
+        // AGU is preselected: to switch to it, or to correct the document
         if (current?.journal && journals.includes(current.journal)) {
           setJournal(current.journal)
         }
@@ -115,13 +139,15 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
         body: template === 'agu' ? { template, journal } : { template },
         signal,
       })
-      return result.unchanged
-        ? { kind: 'unchanged' }
-        : {
-            kind: 'switched',
-            changes: result.changes,
-            warnings: result.warnings,
-          }
+      if (result.unchanged) return { kind: 'unchanged' }
+      setDocToOpen(result.docId)
+      return {
+        kind: 'switched',
+        changes: result.changes,
+        warnings: result.warnings,
+        path: result.path,
+        previous: result.previous,
+      }
     })
 
   const revert = (change: TemplateChange) =>
@@ -134,33 +160,62 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
     })
 
   const current = state?.current
-  const describe = (detected: NonNullable<TemplateState['current']>) =>
-    detected.template === 'agu'
-      ? [t('agu_journal'), detected.journal].filter(Boolean).join(' · ')
-      : detected.template === 'article'
-        ? t('standard_article')
-        : `\\documentclass{${detected.documentClass ?? ''}}`
-  const summary =
+  const describe = ({
+    template,
+    documentClass,
+    journal,
+    journalText,
+  }: NonNullable<TemplateState['current']>) =>
     template === 'agu'
-      ? current?.template === 'agu'
-        ? current.needsAguFix
-          ? t('template_switch_agu_fix_summary')
-          : t('template_switch_journal_summary')
-        : t('template_switch_to_agu_summary')
-      : current?.template === 'agu'
-        ? t('template_switch_to_article_summary')
-        : t('template_switch_nothing_to_do')
+      ? [
+          documentClass === 'agujournal2019'
+            ? t('agu_journal')
+            : `${t('agu_journal')} (${documentClass})`,
+          // as written, when that is not AGU's name ("GRL")
+          journal && journalText !== journal
+            ? `${journal} (“${journalText}”)`
+            : (journal ?? journalText),
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : documentClass === 'article'
+        ? t('standard_article')
+        : `\\documentclass{${documentClass ?? ''}}`
+  // an AGU document's corrections, listed when its own journal is chosen
+  const corrections =
+    template === 'agu' &&
+    current?.template === 'agu' &&
+    current.journal === journal
+      ? state?.corrections
+      : null
+  const nothingToDo =
+    template === 'agu' ? corrections?.length === 0 : current?.template !== 'agu'
+  const summary = nothingToDo
+    ? null
+    : template === 'article'
+      ? t('template_switch_to_article_summary')
+      : current?.template !== 'agu'
+        ? t('template_switch_to_agu_summary')
+        : corrections
+          ? null
+          : t('template_switch_correct_summary')
+  const target = state?.targets?.[template]
+  const where =
+    nothingToDo || !target || !state?.rootDocPath
+      ? null
+      : target.inPlace
+        ? t('template_switch_in_place', { path: target.path })
+        : target.exists
+          ? t('template_switch_update', { path: target.path })
+          : t('template_switch_new_file', {
+              path: target.path,
+              original: state.rootDocPath,
+            })
   const canSwitch =
     !busy &&
     current != null &&
-    (template === 'agu'
-      ? journal !== '' &&
-        !(
-          current.template === 'agu' &&
-          current.journal === journal &&
-          !current.needsAguFix
-        )
-      : current.template === 'agu')
+    !nothingToDo &&
+    (template === 'article' || journal !== '')
 
   return (
     <>
@@ -176,11 +231,21 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
                 type="success"
                 title={t('template_changed')}
                 content={
-                  <ul className="mb-0">
-                    {outcome.changes.map(change => (
-                      <li key={change}>{change}</li>
-                    ))}
-                  </ul>
+                  <>
+                    <ul className="mb-0">
+                      {outcome.changes.map(change => (
+                        <li key={change}>{change}</li>
+                      ))}
+                    </ul>
+                    {outcome.previous && (
+                      <p className="mt-2 mb-0">
+                        {t('template_now_main', {
+                          path: outcome.path,
+                          previous: outcome.previous,
+                        })}
+                      </p>
+                    )}
+                  </>
                 }
               />
               {outcome.warnings.length > 0 && (
@@ -260,10 +325,24 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
                 </OLFormSelect>
               </OLFormGroup>
             )}
-            <p>{summary}</p>
-            <p className="small text-muted">
-              {t('template_switch_revert_note')}
-            </p>
+            {corrections &&
+              (corrections.length ? (
+                <>
+                  <p className="mb-1">{t('template_corrections')}</p>
+                  <ul>
+                    {corrections.map(correction => (
+                      <li key={correction}>{correction}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p>{t('template_follows_agu')}</p>
+              ))}
+            {template === 'article' && nothingToDo && (
+              <p>{t('template_switch_nothing_to_do')}</p>
+            )}
+            {summary && <p>{summary}</p>}
+            {where && <p className="small text-muted">{where}</p>}
             {state.lastChange && (
               <div className="border-top pt-3">
                 <p className="mb-2">

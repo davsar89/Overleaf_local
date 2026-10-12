@@ -2,7 +2,9 @@ const { app, BrowserWindow, Menu, shell, dialog } = require('electron')
 const { fork } = require('node:child_process')
 const path = require('node:path')
 const fs = require('node:fs')
-const profile = process.env.OVERLEAF_DESKTOP_PROFILE || (app.isPackaged ? path.join(process.env.LOCALAPPDATA,'LocalOverleafDesktop') : path.join(__dirname,'.dev-profile'))
+// Linux: XDG's data folder (~/.local/share), as in start.mjs, which is told the folder below.
+const profile = process.env.OVERLEAF_DESKTOP_PROFILE || (!app.isPackaged ? path.join(__dirname,'.dev-profile') : process.platform==='win32' ? path.join(process.env.LOCALAPPDATA,'LocalOverleafDesktop') : path.join(process.env.XDG_DATA_HOME || path.join(app.getPath('home'),'.local/share'),'LocalOverleafDesktop'))
+process.env.OVERLEAF_DESKTOP_PROFILE = profile
 app.setPath('userData',path.join(profile,'electron'))
 fs.mkdirSync(path.join(profile,'logs'),{recursive:true})
 const log = message => fs.appendFileSync(path.join(profile,'logs/desktop.log'),new Date().toISOString()+' '+message+'\n')
@@ -11,10 +13,10 @@ if (!app.requestSingleInstanceLock()) app.quit()
 app.on('second-instance', () => { if (window) { window.show(); window.focus() } })
 app.whenReady().then(() => {
   root = app.isPackaged ? path.join(process.resourcesPath,'server') : __dirname
-  const runtime = require(path.join(root,'config/runtime.json'))
+  const config = require(path.join(root,'config/runtime.json')), runtime = {...config,...config[process.platform]}
   Menu.setApplicationMenu(null)
   // The editor has its own menu bar; Alt shows this one (browser, logs), and its shortcuts work while hidden.
-  window = new BrowserWindow({width:1450,height:980,title:'Local Overleaf Desktop',backgroundColor:'#f4f5f6',autoHideMenuBar:true,icon:path.join(root,'config/app.ico'),webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}})
+  window = new BrowserWindow({width:1450,height:980,title:'Local Overleaf Desktop',backgroundColor:'#f4f5f6',autoHideMenuBar:true,icon:path.join(root,process.platform==='win32'?'config/app.ico':'config/app.png'),webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}})
   window.on('close', event => {
     if (!server || server.exitCode !== null) return
     event.preventDefault()

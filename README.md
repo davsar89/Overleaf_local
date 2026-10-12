@@ -37,8 +37,15 @@ page and Ctrl+wheel/pinch zoom. EPS is converted for the preview by the bundled
 To format LaTeX, right-click the code or open **Format** and choose **Format document
 (latexindent)**, or press Shift+Alt+F. With text selected it formats only those lines.
 It uses the bundled latexindent with the editor's 4-space indent; nothing is downloaded.
+The main document, the one **Recompile** compiles, is semi-bold with a small home icon
+in the file list; right-click another `.tex` file and choose **Set as main document** to
+change it. A compile always uses the main document, even while another file with its
+own `\documentclass` is open.
 **Tools > Change template** switches the main document between a standard article and
-the AGU journal template (`agujournal2019`), or between AGU journals. It rewrites the
+the AGU journal template (`agujournal2019`), or between AGU journals. The original stays
+as it is: the result goes to a file next to it named for the template (`main.tex` →
+`main_agu.tex`, and back to `main_article.tex`), which opens and becomes the main
+document. A file already named so is edited in place. The switch rewrites the
 class and title block, adds the class files and AGU's required sections as `=...=`
 placeholders, and keeps the body text, except natbib/biblatex citations, which become
 apacite's `\cite`/`\citeA` (natbib stays when the document has its own
@@ -46,12 +53,19 @@ apacite's `\cite`/`\citeA` (natbib stays when the document has its own
 line with its options, `\date`, `geometry`, `\journalname`, `\linenumbers`) are commented
 out and come back on the switch back, and unfilled placeholders go again. AGU documents
 also get a short preamble fix: `agujournal2019` (2019) predates LaTeX 2026-06, which
-broke its tables, and its apacite citations fail when `hyperref` is loaded. Choosing the
-same journal adds the fix to an AGU paper that lacks it. amsart, revtex or beamer title
-commands (`\address`, `\email`, frames) are not mapped, so such documents need manual
-edits before they compile as AGU. Each switch first adds a History label; **Revert** in the
-same dialog restores the main document's text from before the latest switch (later
-edits to it are undone too; History keeps every version). **Tools > Publication units
+broke its tables, and its apacite citations fail when `hyperref` is loaded.
+A main document that is already AGU, or a variant of it, is recognised and corrected:
+the older `agujournal` class and AGUTeX (`\altaffilmark`), journal names written as
+"GRL" or "Journal of Geophysical Research: Oceans", `\author`/`\maketitle` inside the
+AGU class, natbib or a second apacite load, an old `\bibliographystyle`, extra
+`\journalname` lines, and missing required parts (key points, Open Research, conflict of
+interest, and a Plain Language Summary where the journal asks for one). The dialog lists
+what it would correct, and the corrections go to the `_agu` file. amsart, revtex or
+beamer title commands (`\address`, `\email`, frames) are not mapped, so such documents
+need manual edits before they compile as AGU. Before a switch overwrites a file, it adds
+a History label; **Revert** in the same dialog restores that file's text from before the
+latest such switch (later edits to it are undone too; History keeps every version).
+**Tools > Publication units
 (AGU)** estimates PU = words/500 + figures + tables with a port of
 [agu_pu.py](https://github.com/davsar89/AGU_JGR_GRL_publication_units_counter_tex_pdf),
 reading citation lengths from the last compile's bibliography. AGU computes the final
@@ -73,6 +87,43 @@ texcount, PDF/image tools, scientific classes, graphics and common fonts are
 included. Missing MiKTeX packages install noninteractively into the private copy.
 Compilation never requests a distribution-wide update. Packages needing external
 programs (for example Python/Pygments, R, Pandoc or Inkscape) are not covered.
+
+## Ubuntu (.deb)
+
+`dist/local-overleaf-desktop_<version>_amd64.deb` (1.1 GB; 2.9 GB installed) runs on Ubuntu
+22.04 and newer (x64).
+Install it with apt, which also installs the few Ubuntu packages it uses (Perl for
+latexmk and latexindent, Ghostscript for EPS figures, poppler-utils, fontconfig and the
+usual Electron libraries):
+
+```bash
+sudo apt install ./local-overleaf-desktop_0.1.1_amd64.deb
+```
+
+Then open **Local Overleaf Desktop** from the applications menu, or run
+`local-overleaf-desktop`. The package is self-contained otherwise: Node, MongoDB, Redis,
+Nginx and TeX Live 2026 are inside `/opt/Local Overleaf Desktop`, and nothing is
+downloaded at run time. Each user's projects, history and settings live in
+`~/.local/share/LocalOverleafDesktop`; uninstalling (`sudo apt remove
+local-overleaf-desktop`) leaves them.
+
+Installing over an installed copy asks first, like the Windows installer: an update to a
+newer version asks **Update?** (default yes); the same or an older version asks
+**Overwrite?** (default no). Without a terminal or dialog to answer (for example
+`DEBIAN_FRONTEND=noninteractive`), an update goes ahead and an overwrite or downgrade
+stops without changing anything; to reinstall the same version unattended, first run
+`echo 'local-overleaf-desktop local-overleaf-desktop/overwrite boolean true' | sudo
+debconf-set-selections`. While the app is running, the install stops and asks you to
+quit it. Projects move to the new version the next time it starts. With apt, the same
+version needs `sudo apt install --reinstall ./<file>.deb` (apt otherwise reports it as
+already installed).
+
+TeX Live holds the collections most papers use (LaTeX, the recommended and extra LaTeX
+packages, publisher classes, mathematics, graphics, BibTeX/Biber, XeTeX and LuaTeX,
+the recommended fonts, and English and Western European languages) plus every package
+in `config/tex-packages.txt`. Unlike MiKTeX on Windows it does not download a missing
+package on first use; put such a `.sty` or `.cls` file in the project, or in
+`~/texmf/tex/latex/` for every project.
 
 ## Develop in Chrome or Electron
 
@@ -124,6 +175,15 @@ npm run build:frontend
 npm run dist
 ```
 
+For Ubuntu, `bash scripts/build-deb.sh` builds the `.deb` in an Ubuntu 22.04 Docker
+container (Docker Desktop's WSL 2 engine on Windows): Redis, Nginx and the native Yarn
+packages compiled there need only 22.04's glibc. Inside it, `scripts/prepare-runtime.sh`
+(the Linux counterpart of `prepare-runtime.ps1`, usable on Ubuntu directly) downloads
+Node and MongoDB with pinned SHA-256 hashes, compiles Redis and Nginx, installs TeX Live
+from `config/texlive.profile`, and runs the TeX check. The container is kept, so a
+rebuild repeats only what changed (`--clean` starts over). `bash scripts/check-deb.sh`
+then installs the result in clean 22.04 and 24.04 containers and checks it (see Checks).
+
 `build:frontend` also regenerates the precompiled page templates, which production
 mode loads at startup without comparing them to their `.pug` sources.
 `config/downloads.json` pins runtime archives and SHA-256 hashes. Yarn 4.18.0
@@ -148,6 +208,29 @@ caches and the two named disposable test profiles; it preserves source, runtimes
 release installers and the installed workspace. Packaging excludes native build
 object files and checks the default installation paths against NSIS's length limit.
 
+## Move to another computer
+
+`node scripts/export-dev.mjs` packs this checkout into `dist/portable` (about 4.6 GB) for
+another Windows PC or a Linux machine; the `README.txt` it writes there lists the restore
+commands, and `SHA256SUMS.txt` the checksums. `overleaf-desktop.bundle` holds the whole git
+history; `uncommitted.patch` and `untracked.tar` hold work not committed yet.
+`dependencies.tar` holds Yarn and its offline cache, which includes the Linux and macOS
+native packages. `windows.tar` holds the prepared Windows tools: `runtime` (Node, MongoDB,
+Redis, Nginx, Perl, MiKTeX), Electron and the natively built Yarn packages, so another
+Windows PC needs neither `prepare-runtime.ps1` nor C++ build tools. After unpacking it,
+two MiKTeX commands rebuild the font configuration, whose paths name the old folder.
+Workspaces (`.dev-profile`, `%LOCALAPPDATA%\LocalOverleafDesktop`), build outputs and
+MiKTeX's repository token stay behind; download projects as ZIP files to move them.
+
+On Linux (tested in WSL Ubuntu 24.04 with Node 24.20.0), Yarn installs from the offline
+cache even with its network disabled (`YARN_ENABLE_NETWORK=0`; `CYPRESS_INSTALL_BINARY=0`
+skips Cypress's 800 MB test browser, and `npm_config_nodedir` pointing to the Node folder
+gives node-gyp its headers offline). `npm test` then passes and `npm run build:frontend`
+builds. The app itself does not run on Linux yet: `config/runtime.json`,
+`config/downloads.json` and `scripts/prepare-runtime.ps1` name only Windows builds of
+Node, MongoDB, Redis, Nginx, Perl and MiKTeX, and `scripts/prepare-tex.mjs` prepares
+MiKTeX. A Linux port starts there, for example with TeX Live in place of MiKTeX.
+
 ## Checks
 
 ```powershell
@@ -164,23 +247,36 @@ npx electron scripts/check-editor-ui.mjs
 The HTTP check imports a synthetic multi-file project, tests sessions/CSRF and
 redirects, compiles/downloads its PDF, exports its ZIP, reads history, and checks
 both SyncTeX directions, word count and latexindent formatting. It also switches a
-project to AGU (GRL), compiles it with BibTeX, changes the journal and reverts twice
-to the original text. It creates test projects only in the
+project to AGU (GRL), which writes main_agu.tex as the new main document and leaves
+main.tex unchanged, compiles it with BibTeX, changes the journal in place, switches
+back to main_article.tex and to AGU again (updating main_agu.tex), reverts twice, and
+checks that a folder named like the target file is refused. It creates test projects only in the
 active workspace; use the development profile for checks. Receipts and PDFs are
 saved under `.dev-profile/verification`. The TeX check uses paths with spaces and
 an accent, disables installation and points the repository to an unavailable
 loopback address. It does not disable the computer's network adapters. It includes
 the template switcher's AGU output for the biblatex example (with `hyperref` and a table,
-which need the AGU fix) and its conversion back.
+which need the AGU fix), its conversion back, and an AGU variant (older class, "GRL",
+`maketitle`, apacite loaded with options) after correction.
 The example check creates one "Local images example" project, verifies all three
 image files are exported, then compiles it through the running application's API.
+The `.deb` check (`scripts/check-deb.sh`) installs the package with apt in clean Ubuntu
+22.04 and 24.04 containers and, as a normal user, runs the HTTP check against the
+installed services and every TeX check from `/opt/Local Overleaf Desktop` (a path with
+spaces). Over the installed copy it then checks that the same version is refused
+without consent and overwritten with it, that an update installs and keeps an earlier
+project, that a downgrade is refused, and that nothing is replaced while the app runs.
+Last, it starts the Electron app on Xvfb and saves a screenshot of the window in `dist/`.
 The editor UI check drives a visible Electron window with real mouse and keyboard input:
 right-click "Go to code location" in the compiled PDF (and Shift, Escape, scroll,
 double-click); latexindent from the right-click menu, the Format menu and Shift+Alt+F
 on a selection, with one-step undo; the file view's PDF scale and on-screen-only
-drawing at high zoom; the window title; and the Tools menu (a live AGU switch with no
-"updated externally" popup, the PU estimate, and revert).
-`npm test` also covers the template converter and the PU estimator (agu_pu.py's
+drawing at high zoom; the window title; the main document's mark in the file list, Recompile compiling the main document while
+another file is open, right-click "Set as main document"; and the Tools menu (an AGU
+switch that opens main_agu.tex as the new main document, with no "updated externally"
+popup, and the PU estimate).
+`npm test` also covers the template converter (with AGU variants, journal-name
+matching and the `_agu` file names) and the PU estimator (agu_pu.py's
 LaTeX tests with their inputs and expected counts), close confirmation and the NSIS same-version guard; the
 Windows NSIS check uses the compiler downloaded by electron-builder.
 

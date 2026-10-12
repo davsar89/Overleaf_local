@@ -5,7 +5,9 @@
 //   the selected lines with the bundled latexindent, and one Ctrl+Z undoes it;
 // - file view: a PDF's 100% is its printed size, and at high zoom only pages
 //   on screen hold a bitmap;
-// - Tools menu: Change template switches main.tex to AGU live and reverts it,
+// - Tools menu: Change template writes main_agu.tex, which becomes the main
+//   document (marked in the file tree) and is what Recompile compiles even with
+//   main.tex open; right-click > Set as main document moves the mark back;
 //   Publication units estimates PU; the window title names no online editor.
 // Start the dev server first (node scripts/start.mjs --dev), then run:
 //   npx electron scripts/check-editor-ui.mjs
@@ -211,34 +213,55 @@ async function checkTools(){
   // React keeps a select's value in state: set it the way a user's choice does
   const choose=(select,value)=>js(`(()=>{const s=document.querySelector(${JSON.stringify(select)});Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,${JSON.stringify(value)});s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
 
+  // the file tree marks the main document, the one Recompile uses
+  const rootDocName=`document.querySelector('.file-tree .file-tree-root-doc .item-name')?.textContent`
+  const rootDocIs=name=>until(`${name} marked as the main document`,`${rootDocName}===${JSON.stringify(name)}&&!!document.querySelector('.file-tree .file-tree-root-doc .file-tree-root-doc-icon')`,15000)
+  await rootDocIs('main.tex')
+  assert.equal(await js(`getComputedStyle(document.querySelector('.file-tree .file-tree-root-doc .item-name')).fontWeight`),'600')
+  pass('the file tree marks main.tex as the main document: semi-bold, with a home icon')
+
   await openTool('Change template')
   await until('the template dialog',`document.querySelector('#journal-template-modal')?.innerText.includes('main.tex · Standard article')`,15000)
   await choose('#journal-template-journal','Geophysical Research Letters')
+  await until('where the switch writes',`document.querySelector('#journal-template-modal').innerText.includes('Writes main_agu.tex next to main.tex and makes it the main document')`,5000)
   await clickText('#journal-template-modal button','Switch template')
   await until('"Template changed"',`document.querySelector('#journal-template-modal')?.innerText.includes('Template changed')`,30000)
   // this main.tex has no \section, so its text would sit under the inserted summary heading
   assert(await js(`document.querySelector('#journal-template-modal').innerText.includes('no section heading')`),'the heading warning is shown')
+  assert(await js(`document.querySelector('#journal-template-modal').innerText.includes('main_agu.tex is now the main document. To go back, right-click main.tex')`),'the dialog says how to go back')
+  // the new file opens in the editor and becomes the main document
   await editorStarts('\\documentclass[draft]{agujournal2019}')
+  await rootDocIs('main_agu.tex')
   await noPopup()
   await until('agujournal2019.cls in the file tree',`[...document.querySelectorAll('.file-tree *')].some(e=>e.textContent==='agujournal2019.cls')`,15000)
-  pass('Tools > Change template > AGU journal (GRL) rewrites the open file live, with no popup')
+  pass('Tools > Change template > AGU journal (GRL) writes main_agu.tex, opens it and makes it the main document, with no popup')
   await clickText('#journal-template-modal button','Close');await sleep(500)
 
   await openTool('Publication units (AGU)')
   const units=await until('the PU estimate',`(()=>{const m=document.querySelector('#publication-units-modal');const total=[...(m?.querySelectorAll('tr')??[])].find(r=>r.innerText.startsWith('Total'));return total&&{total:total.innerText,target:m.querySelector('#publication-units-target').value,text:m.innerText}})()`,30000)
   assert.equal(units.target,'grl');assert.match(units.total,/\d+\.\d\d PU/);assert.match(units.text,/Within the 12 PU limit/)
-  pass(`Tools > Publication units (AGU): ${units.total.replace(/\s+/g,' ')} for the GRL target, within its 12 PU limit`)
+  pass(`Tools > Publication units (AGU): ${units.total.replace(/\s+/g,' ')} for the GRL target of main_agu.tex, within its 12 PU limit`)
   await clickText('#publication-units-modal button','Close');await sleep(500)
 
+  // main.tex, untouched, open in the editor: Recompile still compiles the main document
+  let point=await textPoint('.file-tree *','main.tex');mouse(point.x,point.y)
+  await until('the original main.tex in the editor',`${editorText}===${JSON.stringify(tex)}`,15000)
+  await clickText('button','Recompile')
+  await until('the AGU PDF (agujournal2019 prints "Key Points")',`[...document.querySelectorAll('.pdfjs-viewer-inner .textLayer')].some(l=>l.textContent.includes('Key Points'))`,120000)
+  pass('with main.tex open, Recompile compiles the main document, main_agu.tex; main.tex is unchanged')
+
+  // right-click > Set as main document moves the mark back
+  point=await textPoint('.file-tree *','main.tex');mouse(point.x,point.y,{button:'right'})
+  await clickText('.dropdown-menu.show .dropdown-item','Set as main document')
+  await rootDocIs('main.tex')
+  pass('right-click main.tex > Set as main document moves the main-document mark')
+
+  // a switch now updates the main_agu.tex it wrote, after a History label
   await openTool('Change template')
-  await until('the last change',`document.querySelector('#journal-template-modal')?.innerText.includes('Last change: Standard article → AGU journal (Geophysical Research Letters)')`,15000)
-  await clickText('#journal-template-modal button','Revert')
-  await until('the revert warning',`document.querySelector('#journal-template-modal')?.innerText.includes('History keeps every version')`,5000)
-  await clickText('#journal-template-modal .btn-danger','Revert')
-  await until('"Reverted"',`document.querySelector('#journal-template-modal')?.innerText.includes('Reverted: Standard article → AGU journal')`,30000)
-  await until('the original text',`${editorText}===${JSON.stringify(tex)}`,15000)
-  await noPopup()
-  pass('Revert restores the exact text from before the switch')
+  await until('the template dialog',`document.querySelector('#journal-template-modal')?.innerText.includes('main.tex · Standard article')`,15000)
+  await choose('#journal-template-journal','Geophysical Research Letters')
+  await until('the update notice',`document.querySelector('#journal-template-modal').innerText.includes('Updates main_agu.tex, written by an earlier switch')`,5000)
+  pass('with main_agu.tex already there, the dialog says the switch updates it, revertibly')
   await clickText('#journal-template-modal button','Close')
 }
 

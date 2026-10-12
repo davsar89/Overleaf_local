@@ -4,7 +4,9 @@ import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {convertDocument} from '../upstream/services/web/app/src/Features/JournalTemplates/JournalTemplateConverter.mjs'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
-const bin=path.join(process.env.OVERLEAF_TEX_ROOT||path.join(root,'runtime/tex'),'texmfs/install/miktex/bin/x64')
+const win=process.platform==='win32',texRoot=process.env.OVERLEAF_TEX_ROOT||path.join(root,'runtime/tex')
+// MiKTeX on Windows, TeX Live on Linux (scripts/prepare-runtime.sh).
+const bin=path.join(texRoot,win?'texmfs/install/miktex/bin/x64':'bin/x86_64-linux')
 const work=path.join(root,'.dev-profile','tex checks é')
 fs.mkdirSync(work,{recursive:true});fs.cpSync(path.join(root,'test/fixtures'),work,{recursive:true})
 fs.cpSync(path.join(root,'upstream/services/web/app/templates/project_files/example-project-sp'),path.join(work,'images'),{recursive:true})
@@ -17,13 +19,33 @@ const source=fs.readFileSync(path.join(root,'test/fixtures/bibliography.tex'),'u
 const agu=convertDocument(source,{template:'agu',journal:'Geophysical Research Letters'}).text
 fs.writeFileSync(path.join(switched,'main.tex'),agu)
 fs.writeFileSync(path.join(switched,'article.tex'),convertDocument(agu,{template:'article'}).text)
-const env={...process.env,LANG:'C',LC_ALL:'C',LC_CTYPE:'C',MIKTEX_REPOSITORY:process.argv.includes('--prime')?'':'http://127.0.0.1:9',PATH:[bin,path.join(root,'runtime/perl/perl/bin'),path.join(root,'runtime/perl/c/bin'),process.env.SystemRoot+'/System32'].join(';')}
+// An AGU document with the habits the switch corrects: the older agujournal class, "GRL", \author and
+// \maketitle (agujournal2019 has neither), apacite loaded again with options (an option clash) and \citep.
+const variant=String.raw`\documentclass[draft,linenumbers]{agujournal}
+\usepackage[natbibapa]{apacite}
+\journalname{GRL}
+\begin{document}
+\title{Variant}
+\author{Ada Lovelace\\University of Bergen\\ada@uib.no}
+\maketitle
+\section{Introduction}
+Cold water rises \citep{einstein1905}.
+\bibliography{references}
+\end{document}
+`
+fs.writeFileSync(path.join(switched,'variant.tex'),convertDocument(variant,{template:'agu',journal:'Geophysical Research Letters'}).text)
+const env={...process.env,LANG:'C',LC_ALL:'C',LC_CTYPE:'C',MIKTEX_REPOSITORY:process.argv.includes('--prime')?'':'http://127.0.0.1:9',PATH:(win?[bin,path.join(root,'runtime/perl/perl/bin'),path.join(root,'runtime/perl/c/bin'),process.env.SystemRoot+'/System32']:[bin,'/usr/bin','/bin']).join(path.delimiter)}
+// As the app does (start.mjs): caches outside the read-only tree, and XeTeX finds TeX Live's fonts by name.
+if(!win){
+ Object.assign(env,{TEXMFVAR:path.join(work,'texmf-var'),TEXMFCONFIG:path.join(work,'texmf-config'),FONTCONFIG_FILE:path.join(work,'fonts.conf')})
+ fs.writeFileSync(env.FONTCONFIG_FILE,`<?xml version="1.0"?>\n<fontconfig><include ignore_missing="yes">/etc/fonts/fonts.conf</include>${['opentype','truetype'].map(dir=>`<dir>${path.join(texRoot,'texmf-dist/fonts',dir).replaceAll('&','&amp;').replaceAll('<','&lt;')}</dir>`).join('')}</fontconfig>\n`)
+}
 const results=[]
-for(const [name,engine,mode] of [['article','pdflatex','-pdf'],['slides','pdflatex','-pdf'],['bibliography','pdflatex','-pdf'],['agu-switch/main','pdflatex','-pdf'],['agu-switch/article','pdflatex','-pdf'],['unicode','xelatex','-xelatex'],['unicode','lualatex','-lualatex'],['images/main','pdflatex','-pdf'],['images/main','xelatex','-xelatex'],['images/main','lualatex','-lualatex']].filter(x=>(!process.argv.includes('--unicode-only')||x[0]==='unicode')&&(!process.argv.includes('--images-only')||x[0]==='images/main'))){
+for(const [name,engine,mode] of [['article','pdflatex','-pdf'],['slides','pdflatex','-pdf'],['bibliography','pdflatex','-pdf'],['agu-switch/main','pdflatex','-pdf'],['agu-switch/article','pdflatex','-pdf'],['agu-switch/variant','pdflatex','-pdf'],['unicode','xelatex','-xelatex'],['unicode','lualatex','-lualatex'],['images/main','pdflatex','-pdf'],['images/main','xelatex','-xelatex'],['images/main','lualatex','-lualatex']].filter(x=>(!process.argv.includes('--unicode-only')||x[0]==='unicode')&&(!process.argv.includes('--images-only')||x[0]==='images/main'))){
  const out=fs.openSync(path.join(work,`${name}-${engine}.transcript`),'w')
  const installer=process.argv.includes('--prime')?'--enable-installer':'--disable-installer'
  if(name==='images/main')fs.rmSync(path.join(work,'images/sample-eps-eps-converted-to.pdf'),{force:true})
- const result=spawnSync(path.join(bin,'latexmk.exe'),[mode,'-gg','-interaction=nonstopmode','-halt-on-error',`-${engine}=${engine} ${installer} %O %S`,path.basename(name)+'.tex'],{cwd:path.join(work,path.dirname(name)),env,windowsHide:true,timeout:300000,stdio:['ignore',out,out]});fs.closeSync(out)
+ const result=spawnSync(path.join(bin,win?'latexmk.exe':'latexmk'),[mode,'-gg','-interaction=nonstopmode','-halt-on-error',`-${engine}=${engine}${win?' '+installer:''} %O %S`,path.basename(name)+'.tex'],{cwd:path.join(work,path.dirname(name)),env,windowsHide:true,timeout:300000,stdio:['ignore',out,out]});fs.closeSync(out)
  const pdf=path.join(work,name+'.pdf'),log=fs.readFileSync(path.join(work,name+'.log'),'utf8')
  const ok=result.status===0&&fs.existsSync(pdf)&&fs.readFileSync(pdf).subarray(0,5).toString()==='%PDF-'&&!/undefined references|undefined citations|^! /m.test(log)
  results.push({name,engine,ok,exitCode:result.status,error:result.error?.message})

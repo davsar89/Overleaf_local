@@ -41,6 +41,7 @@ import { usePermissionsContext } from '@/features/ide-react/context/permissions-
 import { FileTreeEntity } from '@ol-types/file-tree-entity'
 import { Doc } from '@ol-types/doc'
 import { isValidTeXFile } from '@/main/is-valid-tex-file'
+import { debugConsole } from '@/utils/debugging'
 
 type DroppedFile = File & {
   relativePath?: string
@@ -551,7 +552,13 @@ export const FileTreeActionableProvider: FC<React.PropsWithChildren> = ({
   const setRootDocId = useCallback(async () => {
     const [selectedEntityId] = selectedEntityIds
 
-    await syncRootDocId(projectId, selectedEntityId)
+    // a menu click: nothing awaits it, so a failure is logged here
+    try {
+      await syncRootDocId(projectId, selectedEntityId)
+    } catch (error) {
+      debugConsole.error(error)
+      return
+    }
 
     updateProject({ rootDocId: selectedEntityId })
   }, [projectId, selectedEntityIds, updateProject])

@@ -1,0 +1,23 @@
+Template: local-overleaf-desktop/overwrite
+Type: boolean
+Default: false
+Description: Overwrite Local Overleaf Desktop ${installed} with ${version}?
+ Local Overleaf Desktop ${installed} is already installed.
+ .
+ Overwrite the application files? Your projects, settings and history are
+ kept in each user's ~/.local/share/LocalOverleafDesktop.
+
+Template: local-overleaf-desktop/update
+Type: boolean
+Default: true
+Description: Update Local Overleaf Desktop from ${installed} to ${version}?
+ Your projects, settings and history are kept in each user's
+ ~/.local/share/LocalOverleafDesktop and move to the new version when it
+ next starts.
+
+Template: local-overleaf-desktop/running
+Type: error
+Description: Quit Local Overleaf Desktop first
+ Local Overleaf Desktop is running, so its files cannot be replaced. Quit
+ it (for every user on this computer), then install again. Nothing has
+ been changed.

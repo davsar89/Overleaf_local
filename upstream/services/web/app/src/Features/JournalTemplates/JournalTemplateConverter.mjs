@@ -13,6 +13,10 @@
  * and come back on the switch back. Comments inside pieces that move (title,
  * authors, key points) follow them as comment lines. What only the switch to
  * AGU added (unfilled placeholders, AGU_FIX) goes again on the way back.
+ *
+ * A document already in an AGU class (agujournal2019, the older agujournal or
+ * AGUTeX) is corrected instead: it gets only what it lacks or does differently
+ * from AGU's template, so one that follows the template comes out unchanged.
  */
 
 /** Journals listed in AGU's template, plus AGU Advances from its guidelines. */
@@ -51,11 +55,102 @@ export const TEMPLATES = {
 
 export class TemplateError extends Error {}
 
+// AGU's classes: the current one, agujournal (2016-2018, the same commands) and
+// AGUTeX (before 2016, see fromAgutex).
+const AGU_CLASSES = ['agujournal2019', 'agujournal', 'agutex']
+
+// The journals whose authors must write a Plain Language Summary, from the
+// comment in AGU's agujournaltemplate.tex.
+const PLS_REQUIRED = [
+  'Geophysical Research Letters',
+  'JGR: Planets',
+  'JGR: Biogeosciences',
+  'JGR: Oceans',
+  'Geochemistry, Geophysics, Geosystems',
+  'Reviews of Geophysics',
+  'Journal of Advances in Modeling Earth Systems (JAMES)',
+]
+
+const foldJournal = (/** @type {string} */ name) =>
+  ` ${name} `
+    .replace(/\\&|&/g, ' and ')
+    .replace(/\\[A-Za-z@]+/g, ' ')
+    .normalize('NFKD')
+    .replace(/[̀-ͯ'‘’]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/ journal of geophysical research /g, ' jgr ')
+    .replace(/ the /g, ' ')
+    .trim()
+
+// ponytail: the common abbreviations and former names; an unknown name gives
+// null and the dialog asks for the journal. Add forms here as they turn up.
+const JOURNAL_ALIASES = {
+  grl: 'Geophysical Research Letters',
+  'geophys res lett': 'Geophysical Research Letters',
+  james: 'Journal of Advances in Modeling Earth Systems (JAMES)',
+  'journal of advances in modeling earth systems':
+    'Journal of Advances in Modeling Earth Systems (JAMES)',
+  g3: 'Geochemistry, Geophysics, Geosystems',
+  'g cubed': 'Geochemistry, Geophysics, Geosystems',
+  gcubed: 'Geochemistry, Geophysics, Geosystems',
+  gbc: 'Global Biogeochemical Cycles',
+  wrr: 'Water Resources Research',
+  rog: 'Reviews of Geophysics',
+  'rev geophys': 'Reviews of Geophysics',
+  ess: 'Earth and Space Science',
+  paleoceanography: 'Paleoceanography and Paleoclimatology',
+  'jgr a': 'JGR: Space Physics',
+  'jgr b': 'JGR: Solid Earth',
+  'jgr c': 'JGR: Oceans',
+  'jgr d': 'JGR: Atmospheres',
+  'jgr e': 'JGR: Planets',
+  'jgr f': 'JGR: Earth Surface',
+  'jgr g': 'JGR: Biogeosciences',
+  'jgr space': 'JGR: Space Physics',
+  jgra: 'JGR: Space Physics',
+  jgrb: 'JGR: Solid Earth',
+  jgrc: 'JGR: Oceans',
+  jgrd: 'JGR: Atmospheres',
+  jgre: 'JGR: Planets',
+  jgrf: 'JGR: Earth Surface',
+  jgrg: 'JGR: Biogeosciences',
+}
+const JOURNALS_BY_FOLD = new Map([
+  ...AGU_JOURNALS.map(
+    name => /** @type {[string, string]} */ ([foldJournal(name), name])
+  ),
+  ...Object.entries(JOURNAL_ALIASES).map(
+    ([alias, name]) => /** @type {[string, string]} */ ([alias, name])
+  ),
+])
+
 /**
- * `journal` is the AGU journal, or for an article the one kept from its AGU
- * version. `needsAguFix`: an AGU document without AGU_FIX.
+ * The AGU journal a \journalname means ("GRL", "Journal of Geophysical
+ * Research: Oceans", "Earth’s Future"...), or null.
+ * @param {string} name
+ */
+export function matchJournal(name) {
+  return JOURNALS_BY_FOLD.get(foldJournal(name)) ?? null
+}
+
+/**
+ * Where a switch to `template` writes: next to the document, named for the
+ * template, so main.tex -> main_agu.tex -> main_article.tex.
+ * @param {string} path
+ * @param {'agu'|'article'} template
+ */
+export function templateFileName(path, template) {
+  const m = /^(.*?)(?:_(?:agu|article))?(\.[^./]*)?$/i.exec(path)
+  return `${m?.[1] ?? path}_${template}${m?.[2] ?? ''}`
+}
+
+/**
+ * `journal` is the AGU journal \journalname names (null when it names none
+ * AGU publishes, such as the template's "Enter journal name here"), or for an
+ * article the one kept from its AGU version; `journalText` is as written.
  * @param {string} text
- * @returns {{template: 'agu'|'article'|null, documentClass: string|null, journal: string|null, needsAguFix: boolean}}
+ * @returns {{template: 'agu'|'article'|null, documentClass: string|null, journal: string|null, journalText: string|null}}
  */
 export function detectTemplate(text) {
   const code = codeView(text)
@@ -65,13 +160,14 @@ export function detectTemplate(text) {
       template: null,
       documentClass: null,
       journal: null,
-      needsAguFix: false,
+      journalText: null,
     }
   }
   const name = documentClass.args[0].trim()
-  const agu = name === 'agujournal2019'
+  const agu = AGU_CLASSES.includes(name)
+  // LaTeX uses the last \journalname
   const journal = agu
-    ? findCommands(code, 'journalname')[0]?.args[0]
+    ? findCommands(code, 'journalname').at(-1)?.args[0]
     : findCommands(
         findKept(text, 'AGU', 'journalname')?.command ?? '',
         'journalname'
@@ -79,8 +175,8 @@ export function detectTemplate(text) {
   return {
     template: agu ? 'agu' : 'article',
     documentClass: name,
-    journal: journal == null ? null : clean(journal),
-    needsAguFix: agu && !hasAguFix(code),
+    journal: journal == null ? null : matchJournal(clean(journal)),
+    journalText: journal == null ? null : clean(journal),
   }
 }
 
@@ -90,6 +186,9 @@ export function detectTemplate(text) {
  * @returns {{text: string, changes: string[], warnings: string[]}}
  */
 export function convertDocument(text, { template, journal }) {
+  // Overleaf stores lines without \r, but the line patterns here would miss
+  // the ends of CRLF lines from anywhere else
+  text = text.replace(/\r\n?/g, '\n')
   const current = detectTemplate(text)
   if (!current.template) {
     throw new TemplateError('The main document has no \\documentclass.')
@@ -99,11 +198,9 @@ export function convertDocument(text, { template, journal }) {
   }
   if (template === 'agu') {
     if (!journal) throw new TemplateError('Choose an AGU journal.')
-    return current.template === 'agu'
-      ? setJournal(text, journal)
-      : articleToAgu(text, journal, current.documentClass ?? '')
+    return toAgu(text, journal, current)
   }
-  if (current.template === 'agu') return aguToArticle(text)
+  if (current.template === 'agu') return aguToArticle(text, current)
   return { text, changes: [], warnings: [] }
 }
 
@@ -491,6 +588,7 @@ function findHeading(/** @type {string} */ code, /** @type {RegExp} */ title) {
 
 const PLS_TITLE = /plain language summary/i
 const OPEN_RESEARCH_TITLE = /open research|availability/i
+const DATA_AVAILABILITY_TITLE = /^data availability(?: statement)?$/i
 const CONFLICT_TITLE = /conflicts? of interest|competing interests?/i
 const KEY_POINTS_TITLE = /^key points$/i
 const ACKNOWLEDGMENTS_TITLE = /^acknowledge?ments?$/i
@@ -537,30 +635,10 @@ function removeLines(
 }
 
 // ---------------------------------------------------------------------------
-// AGU journal change
+// Any document -> AGU. An AGU document gets only what it lacks or does
+// differently from AGU's template, so one that follows it comes out unchanged.
 
-function setJournal(/** @type {string} */ text, /** @type {string} */ journal) {
-  const changes = []
-  let code = codeView(text)
-  if (!hasAguFix(code)) {
-    const documentClass = findCommands(code, 'documentclass')[0]
-    text = insertLinesAfter(text, documentClass.start, AGU_FIX)
-    changes.push(AGU_FIX_CHANGE)
-    code = codeView(text)
-  }
-  const existing = findCommands(code, 'journalname')[0]
-  if (!existing || clean(existing.args[0]) !== journal) {
-    const command = `\\journalname{${journal}}`
-    text = existing
-      ? text.slice(0, existing.start) + command + text.slice(existing.end)
-      : insertLinesBefore(text, beginDocument(code), [command])
-    changes.push(`Journal: ${journal}`)
-  }
-  return { text, changes, warnings: [] }
-}
-
-// ---------------------------------------------------------------------------
-// Standard article (or another class) -> AGU
+const NO_ARGS = { args: 0, optionals: 0 }
 
 const CONFLICTS = {
   natbib: 'agujournal2019 loads apacite for citations',
@@ -568,6 +646,8 @@ const CONFLICTS = {
   biblatex: 'agujournal2019 uses BibTeX with apacite',
   authblk: 'agujournal2019 defines its own \\affil',
   geometry: `agujournal2019 sets the page layout; ${keptNote('article')}`,
+  // loading it again with options is an "Option clash" error
+  apacite: 'agujournal2019 loads apacite itself',
 }
 
 // apacite equivalents; AGU allows only \cite and \citeA in practice
@@ -588,31 +668,82 @@ const CITATIONS = {
   Autocite: 'cite',
 }
 
+const KEY_POINTS_PLACEHOLDER = [
+  '\\begin{keypoints}',
+  '\\item =enter key point 1 here=',
+  '\\item =enter key point 2 here=',
+  '\\item =enter key point 3 here=',
+  '\\end{keypoints}',
+]
+
 /**
+ * AGUTeX's affiliation commands become agujournal2019's, and the ones it has
+ * no equivalent for are commented out.
  * @param {string} text
- * @param {string} journal
- * @param {string} sourceClass
  */
-function articleToAgu(text, journal, sourceClass) {
-  const changes = [
-    `Document class: ${sourceClass} → agujournal2019 (journal: ${journal})`,
-  ]
-  const warnings = []
+function fromAgutex(text) {
+  for (const c of findCommands(codeView(text), 'altaffilmark').reverse()) {
+    const mark = text.slice(...c.spans[c.spans.length - 1])
+    text = text.slice(0, c.start) + `\\affil{${mark}}` + text.slice(c.end)
+  }
+  const texts = findCommands(codeView(text), 'altaffiltext', { args: 2 })
+  for (const c of texts.reverse()) {
+    const [id, place] = c.spans.slice(-2).map(([s, e]) => text.slice(s, e))
+    text =
+      text.slice(0, c.start) +
+      `\\affiliation{${id}}{${place}}` +
+      text.slice(c.end)
+  }
+  for (const name of [
+    'authoraddr',
+    'authorrunninghead',
+    'titlerunninghead',
+    'begin\\{article\\}',
+    'end\\{article\\}',
+  ]) {
+    const shape = name.includes('{') ? NO_ARGS : {}
+    for (let c; (c = findCommands(codeView(text), name, shape)[0]); ) {
+      text = disable(text, c.start, c.end, 'AGUTeX only, not in agujournal2019')
+    }
+  }
+  return text
+}
+
+/**
+ * Key points written as a section ("Key Points" and a list), as the AGU ->
+ * article direction writes them: their items and comments, and the text
+ * without them.
+ * @param {string} text
+ */
+function takeKeyPointsSection(text) {
+  const code = codeView(text)
+  const heading = findHeading(code, KEY_POINTS_TITLE)
+  const list = heading && findEnvironment(code, 'itemize', heading.end)
+  if (!heading || !list || code.slice(heading.end, list.start).trim()) {
+    return null
+  }
+  return {
+    points: list.body
+      .split(/\\item(?![A-Za-z@])/)
+      .slice(1)
+      .map(clean),
+    notes: commentLines(text, heading.start, list.end),
+    text: cut(text, heading.start, list.end),
+  }
+}
+
+/**
+ * An article's title block -> AGU's, where \maketitle was (else at the top of
+ * the body) and always before the abstract, which some classes put first.
+ * @param {string} text
+ * @param {Set<string>} packages
+ */
+function articleTitleToAgu(text, packages) {
   const placeholders = []
   let code = codeView(text)
-  const packages = loadedPackages(code)
-  // natbib reads the "Author(Year)" labels of an inline thebibliography, so
-  // there it stays, on top of apacite, with its citations
-  const keepNatbib = /\\begin\{thebibliography\}/.test(code)
-  const conflicts = (/** @type {string} */ name) =>
-    name in CONFLICTS && !(keepNatbib && name === 'natbib')
-
-  // The title block goes where \maketitle was, else at the top of the body,
-  // and always before the abstract (some classes put the abstract first).
   const body = beginDocument(code)
   const maketitle = findCommands(code, 'maketitle', {
-    args: 0,
-    optionals: 0,
+    ...NO_ARGS,
     from: body,
   })[0]
   const abstractStart =
@@ -648,64 +779,242 @@ function articleToAgu(text, journal, sourceClass) {
   )) {
     text = cut(text, c.start, c.end)
   }
-  // agujournal2019 prints no date; a date given is kept for the switch back.
-  // One at a time: commenting out adds a line, which moves later positions.
+  // agujournal2019 prints no date; \date is kept for the switch back, even an
+  // empty one, which hides the date. One at a time: commenting out adds a
+  // line, which moves later positions.
   for (let date; (date = findCommands(codeView(text), 'date')[0]); ) {
-    text = date.args[0].trim()
-      ? disable(text, date.start, date.end, keptNote('article'))
-      : cut(text, date.start, date.end)
+    text = disable(text, date.start, date.end, keptNote('article'))
   }
 
-  // Key points written as a section by the AGU -> article direction come back.
-  code = codeView(text)
-  let keyPoints = [
-    '=enter key point 1 here=',
-    '=enter key point 2 here=',
-    '=enter key point 3 here=',
+  const keyPoints = takeKeyPointsSection(text)
+  if (keyPoints) text = keyPoints.text
+  else placeholders.push('key points')
+
+  const block = [
+    `\\title{${title.length ? clean(title[0].args[0]) : '=enter title here='}}`,
+    ...titleNotes,
+    '',
+    `\\authors{${names || '=list all authors here='}}`,
+    ...authorNotes,
+    '',
+    ...(affiliations.length
+      ? affiliations.map(([id, place]) => `\\affiliation{${id}}{${place}}`)
+      : ['\\affiliation{1}{=Affiliation Address=}']),
+    '',
+    ...(correspondings.length
+      ? correspondings.map(c => `\\correspondingauthor{${c.name}}{${c.email}}`)
+      : ['\\correspondingauthor{=name=}{=email address=}']),
+    '',
+    ...(keyPoints
+      ? [
+          '\\begin{keypoints}',
+          ...keyPoints.points.map(point => `\\item ${point}`),
+          '\\end{keypoints}',
+          ...keyPoints.notes,
+        ]
+      : KEY_POINTS_PLACEHOLDER),
   ]
-  /** @type {string[]} */
-  let keyNotes = []
-  const keyHeading = findHeading(code, KEY_POINTS_TITLE)
-  const list = keyHeading && findEnvironment(code, 'itemize', keyHeading.end)
-  if (keyHeading && list && !code.slice(keyHeading.end, list.start).trim()) {
-    keyPoints = list.body
-      .split(/\\item(?![A-Za-z@])/)
-      .slice(1)
-      .map(clean)
-    keyNotes = commentLines(text, keyHeading.start, list.end)
-    text = cut(text, keyHeading.start, list.end)
-  } else {
-    placeholders.push('key points')
+  if (!title.length) placeholders.push('title')
+  if (!names) placeholders.push('authors')
+  if (!affiliations.length) placeholders.push('affiliations')
+  if (!correspondings.length) placeholders.push('corresponding author')
+  if (!findEnvironment(codeView(text), 'abstract')) {
+    block.push('', ...PLACEHOLDERS.abstract)
+    placeholders.push('abstract')
   }
+  // a function, so a "$'" in the title is not a replacement pattern
+  text = text.replace(TITLE_BLOCK, () => block.join('\n'))
+  return {
+    text,
+    placeholders,
+    change: `Title block rewritten for AGU: ${names ? splitNames(names).length : 0} author(s), ${affiliations.length} affiliation(s)`,
+  }
+}
+
+/**
+ * The pieces an AGU title block lacks, as placeholders after the ones it has:
+ * agujournal2019 typesets each piece where it stands. Its \maketitle does not
+ * exist, so one is commented out.
+ * @param {string} text
+ */
+function completeAguTitle(text) {
+  const placeholders = []
+  const changes = []
+  for (let c; (c = findCommands(codeView(text), 'maketitle', NO_ARGS)[0]); ) {
+    text = disable(
+      text,
+      c.start,
+      c.end,
+      'agujournal2019 has no \\maketitle; its title commands typeset themselves'
+    )
+    if (!changes.length)
+      changes.push(
+        'Commented out \\maketitle, which agujournal2019 does not have'
+      )
+  }
+  /** A position on the line where the last title piece ends. */
+  const lastPiece = () => {
+    const code = codeView(text)
+    return Math.max(
+      ...[
+        ...findCommands(code, 'title'),
+        ...findCommands(code, 'authors'),
+        ...findCommands(code, 'affiliation', { args: 2 }),
+        ...findCommands(code, 'correspondingauthor', { args: 2 }),
+        ...[findEnvironment(code, 'keypoints')].filter(e => e != null),
+      ].map(c => c.end - 1)
+    )
+  }
+  let code = codeView(text)
+  const title = findCommands(code, 'title')[0]
+  if (!title) {
+    text = insertLinesBefore(text, findCommands(code, 'authors')[0].start, [
+      '\\title{=enter title here=}',
+      '',
+    ])
+    placeholders.push('title')
+  } else if (
+    title.start < beginDocument(code) &&
+    findCommands(code, 'authors')[0].start > beginDocument(code)
+  ) {
+    // an article's \title only stores it; agujournal2019's prints it
+    const line = text.slice(title.start, title.end)
+    text = cut(text, title.start, title.end)
+    const authors = findCommands(codeView(text), 'authors')[0]
+    text = insertLinesBefore(text, authors.start, [line, ''])
+    changes.push('Moved \\title into the body, before \\authors')
+  }
+  code = codeView(text)
+  if (!findCommands(code, 'affiliation', { args: 2 }).length) {
+    text = insertLinesAfter(text, lastPiece(), [
+      '',
+      '\\affiliation{1}{=Affiliation Address=}',
+    ])
+    placeholders.push('affiliations')
+  }
+  if (
+    !findCommands(codeView(text), 'correspondingauthor', { args: 2 }).length
+  ) {
+    text = insertLinesAfter(text, lastPiece(), [
+      '',
+      '\\correspondingauthor{=name=}{=email address=}',
+    ])
+    placeholders.push('corresponding author')
+  }
+  if (!findEnvironment(codeView(text), 'keypoints')) {
+    const keyPoints = takeKeyPointsSection(text)
+    if (keyPoints) {
+      text = insertLinesAfter(keyPoints.text, lastPiece(), [
+        '',
+        '\\begin{keypoints}',
+        ...keyPoints.points.map(point => `\\item ${point}`),
+        '\\end{keypoints}',
+        ...keyPoints.notes,
+      ])
+      changes.push('Key Points section → keypoints environment')
+    } else {
+      text = insertLinesAfter(text, lastPiece(), [
+        '',
+        ...KEY_POINTS_PLACEHOLDER,
+      ])
+      placeholders.push('key points')
+    }
+  }
+  if (!findEnvironment(codeView(text), 'abstract')) {
+    text = insertLinesAfter(text, lastPiece(), ['', ...PLACEHOLDERS.abstract])
+    placeholders.push('abstract')
+  }
+  return { text, placeholders, changes }
+}
+
+/**
+ * @param {string} text
+ * @param {string} journal
+ * @param {ReturnType<typeof detectTemplate>} current
+ */
+function toAgu(text, journal, current) {
+  const sourceClass = current.documentClass ?? ''
+  const fromAgu = current.template === 'agu'
+  const changes = fromAgu
+    ? []
+    : [`Document class: ${sourceClass} → agujournal2019 (journal: ${journal})`]
+  const warnings = []
+  const placeholders = []
+  if (sourceClass === 'agutex') {
+    const before = text
+    text = fromAgutex(text)
+    if (text !== before) {
+      changes.push(
+        'AGUTeX affiliations → \\affil and \\affiliation; AGUTeX-only commands commented out'
+      )
+    }
+  }
+  let code = codeView(text)
+  const preamble = code.slice(0, beginDocument(code))
+  const packages = loadedPackages(code)
+  // natbib reads the "Author(Year)" labels of an inline thebibliography, so
+  // there it stays, on top of apacite, with its citations
+  const keepNatbib = /\\begin\{thebibliography\}/.test(code)
+  const conflicts = (/** @type {string} */ name) =>
+    name in CONFLICTS && !(keepNatbib && name === 'natbib')
+  const listed = (/** @type {string} */ list, /** @type {string} */ name) =>
+    list.split(',').some(item => item.trim() === name)
+  // apacite's natbibapa option gives it natbib's citation commands
+  const natbibapa = findCommands(preamble, 'usepackage').some(
+    use =>
+      listed(use.args[0], 'apacite') &&
+      listed(use.optional[0] ?? '', 'natbibapa')
+  )
+
+  // An AGU title block (\authors and the rest) stays; an article's is rewritten.
+  const title = findCommands(code, 'authors').length
+    ? completeAguTitle(text)
+    : articleTitleToAgu(text, packages)
+  text = title.text
+  placeholders.push(...title.placeholders)
+  if ('change' in title) changes.push(title.change)
+  else changes.push(...title.changes)
 
   // Conflicting packages, newest first so earlier positions stay valid.
   code = codeView(text)
-  const preamble = code.slice(0, beginDocument(code))
-  for (const use of findCommands(preamble, 'usepackage').reverse()) {
-    const listed = use.args[0]
+  for (const use of findCommands(
+    code.slice(0, beginDocument(code)),
+    'usepackage|RequirePackage'
+  ).reverse()) {
+    const command = text.startsWith('\\R', use.start)
+      ? '\\RequirePackage'
+      : '\\usepackage'
+    const names = use.args[0]
       .split(',')
       .map(name => name.trim())
       .filter(Boolean)
-    const conflicting = listed.filter(conflicts)
+    const conflicting = names.filter(conflicts)
     if (!conflicting.length) continue
-    const note = [...new Set(conflicting.map(name => CONFLICTS[name]))].join(
-      '; '
-    )
-    const kept = listed.filter(name => !conflicts(name))
+    // one line per reason, so that geometry alone comes back on the switch back
+    const reasons = Map.groupBy(conflicting, name => CONFLICTS[name])
+    const note = [...reasons.keys()].join('; ')
+    const kept = names.filter(name => !conflicts(name))
     const options = use.optional.length ? `[${use.optional[0]}]` : ''
-    if (kept.length) {
-      text =
-        text.slice(0, use.start) +
-        `\\usepackage${options}{${kept.join(',')}}` +
-        text.slice(use.end)
-      text = insertLinesBefore(text, use.start, [
-        `% \\usepackage${options}{${conflicting.join(',')}} % ${note}`,
-      ])
-    } else {
+    if (!kept.length && reasons.size === 1) {
       text = disable(text, use.start, use.end, note)
+    } else {
+      const ls = lineStart(text, use.start)
+      text = kept.length
+        ? text.slice(0, use.start) +
+          `${command}${options}{${kept.join(',')}}` +
+          text.slice(use.end)
+        : cut(text, use.start, use.end)
+      text = insertLinesBefore(
+        text,
+        ls,
+        [...reasons].map(
+          ([reason, names]) =>
+            `% ${command}${options}{${names.join(',')}} % ${reason}`
+        )
+      )
     }
     changes.push(
-      `Disabled ${conflicting.map(name => `\\usepackage{${name}}`).join(', ')}: ${note}`
+      `Disabled ${conflicting.map(name => `${command}{${name}}`).join(', ')}: ${note}`
     )
   }
 
@@ -754,7 +1063,11 @@ function articleToAgu(text, journal, sourceClass) {
   }
 
   // Citations: only when natbib or biblatex defined these commands.
-  if ((packages.has('natbib') && !keepNatbib) || packages.has('biblatex')) {
+  if (
+    (packages.has('natbib') && !keepNatbib) ||
+    packages.has('biblatex') ||
+    natbibapa
+  ) {
     const converted = convertCitations(text)
     text = converted.text
     if (converted.count) {
@@ -771,19 +1084,33 @@ function articleToAgu(text, journal, sourceClass) {
     return back
   })
 
-  // AGU's preamble lines that are missing.
+  // AGU's preamble lines that are missing. An AGU document keeps its own
+  // packages and spacing (\draftfalse), since the class loads url and lineno
+  // itself; it only gets the line numbers AGU asks for.
   code = codeView(text)
   const have = loadedPackages(code)
-  const additions = [
-    ['url', '\\usepackage{url}'],
-    ['lineno', '\\usepackage{lineno}'],
-    ['trackchanges', '\\usepackage[inline]{trackchanges}'],
-    ['soul', '\\usepackage{soul}'],
-  ]
-    .filter(([name]) => !have.has(name))
-    .map(([, line]) => line)
-  if (!/\\linenumbers(?![A-Za-z@])/.test(code)) additions.push('\\linenumbers')
-  if (!hasAguFix(code)) additions.push(...AGU_FIX)
+  const additions = fromAgu
+    ? []
+    : [
+        ['url', '\\usepackage{url}'],
+        ['lineno', '\\usepackage{lineno}'],
+        ['trackchanges', '\\usepackage[inline]{trackchanges}'],
+        ['soul', '\\usepackage{soul}'],
+      ]
+        .filter(([name]) => !have.has(name))
+        .map(([, line]) => line)
+  const classOptions = findCommands(code, 'documentclass')[0].optional[0] ?? ''
+  if (
+    !/\\linenumbers(?![A-Za-z@])/.test(code) &&
+    !listed(classOptions, 'linenumbers')
+  ) {
+    additions.push('\\linenumbers')
+    if (fromAgu) changes.push('Added \\linenumbers: AGU asks for line numbers')
+  }
+  if (!hasAguFix(code)) {
+    additions.push(...AGU_FIX)
+    if (fromAgu) changes.push(AGU_FIX_CHANGE)
+  }
   text = insertLinesAfter(
     text,
     findCommands(code, 'documentclass')[0].start,
@@ -791,56 +1118,37 @@ function articleToAgu(text, journal, sourceClass) {
   )
   code = codeView(text)
   const before = []
-  if (!/\\draftfalse(?![A-Za-z@])/.test(code)) before.push('\\draftfalse')
-  const journalLine = findCommands(code, 'journalname')[0]
+  if (!fromAgu && !/\\draftfalse(?![A-Za-z@])/.test(code)) {
+    before.push('\\draftfalse')
+  }
+  // LaTeX uses the last \journalname, so the others go
+  const journalLines = findCommands(code, 'journalname')
+  for (const extra of journalLines.slice(1).reverse()) {
+    text = disable(text, extra.start, extra.end, 'a second \\journalname')
+  }
+  if (journalLines.length > 1) {
+    changes.push('Commented out the extra \\journalname lines')
+  }
+  const journalLine = journalLines[0]
   if (journalLine) {
-    text =
-      text.slice(0, journalLine.start) +
-      `\\journalname{${journal}}` +
-      text.slice(journalLine.end)
-    code = codeView(text)
+    if (clean(journalLine.args[0]) !== journal) {
+      text =
+        text.slice(0, journalLine.start) +
+        `\\journalname{${journal}}` +
+        text.slice(journalLine.end)
+      if (fromAgu) changes.push(`Journal: ${journal}`)
+    }
   } else {
     before.push(`\\journalname{${journal}}`)
+    if (fromAgu) changes.push(`Journal: ${journal}`)
   }
-  text = insertLinesBefore(text, beginDocument(code), before)
+  text = insertLinesBefore(text, beginDocument(codeView(text)), before)
 
-  // The title block itself.
-  const block = [
-    `\\title{${title.length ? clean(title[0].args[0]) : '=enter title here='}}`,
-    ...titleNotes,
-    '',
-    `\\authors{${names || '=list all authors here='}}`,
-    ...authorNotes,
-    '',
-    ...(affiliations.length
-      ? affiliations.map(([id, place]) => `\\affiliation{${id}}{${place}}`)
-      : ['\\affiliation{1}{=Affiliation Address=}']),
-    '',
-    ...(correspondings.length
-      ? correspondings.map(c => `\\correspondingauthor{${c.name}}{${c.email}}`)
-      : ['\\correspondingauthor{=name=}{=email address=}']),
-    '',
-    '\\begin{keypoints}',
-    ...keyPoints.map(point => `\\item ${point}`),
-    '\\end{keypoints}',
-    ...keyNotes,
-  ]
-  changes.push(
-    `Title block rewritten for AGU: ${names ? splitNames(names).length : 0} author(s), ${affiliations.length} affiliation(s)`
-  )
-  if (!title.length) placeholders.push('title')
-  if (!names) placeholders.push('authors')
-  if (!affiliations.length) placeholders.push('affiliations')
-  if (!correspondings.length) placeholders.push('corresponding author')
-  code = codeView(text)
-  if (!findEnvironment(code, 'abstract')) {
-    block.push('', ...PLACEHOLDERS.abstract)
-    placeholders.push('abstract')
-  }
-  text = text.replace(TITLE_BLOCK, block.join('\n'))
-
+  // AGU's template has a Plain Language Summary; in an AGU document it is
+  // added only where the journal requires one, so a deleted one stays gone.
   code = codeView(text)
   if (
+    (!fromAgu || PLS_REQUIRED.includes(journal)) &&
     !findHeading(code, PLS_TITLE) &&
     !findEnvironment(code, 'plainlanguagesummary')
   ) {
@@ -882,6 +1190,7 @@ function articleToAgu(text, journal, sourceClass) {
       text.slice(0, ackHeading.start) +
       '\\acknowledgments' +
       text.slice(ackHeading.end)
+    if (fromAgu) changes.push('Acknowledgments heading → \\acknowledgments')
   } else if (ackEnvironment) {
     const body = text
       .slice(ackEnvironment.start, ackEnvironment.end)
@@ -891,6 +1200,19 @@ function articleToAgu(text, journal, sourceClass) {
       text.slice(0, ackEnvironment.start) +
       body +
       text.slice(ackEnvironment.end)
+    if (fromAgu) changes.push('acknowledgments environment → \\acknowledgments')
+  }
+  // AGU renamed its Data Availability Statement "Open Research" in 2022.
+  code = codeView(text)
+  const availability = findHeading(code, DATA_AVAILABILITY_TITLE)
+  if (availability) {
+    const [s, e] = availability.spans[availability.spans.length - 1]
+    const old = clean(text.slice(s, e))
+    text = text.slice(0, s) + 'Open Research Section' + text.slice(e)
+    text = insertLinesBefore(text, availability.start, [`% was: ${old}`])
+    changes.push(
+      `"${old}" heading → "Open Research Section", AGU's name since 2022`
+    )
   }
   code = codeView(text)
   const back = []
@@ -926,9 +1248,12 @@ function articleToAgu(text, journal, sourceClass) {
     changes.push(`Added placeholders to fill in: ${placeholders.join(', ')}`)
   }
   code = codeView(text)
-  if (/\\(?:input|include)\s*\{/.test(code)) {
+  const inputs = [...findCommands(code, 'input|include', { optionals: 0 })].map(
+    c => clean(c.args[0])
+  )
+  if (inputs.length) {
     warnings.push(
-      'AGU asks for a single .tex file; merge the \\input/\\include files before submitting.'
+      `AGU asks for a single .tex file: merge ${inputs.join(', ')} before submitting. Until then they are shared with the other version and not converted, so natbib citations in them (\\citep, \\citet) do not work with AGU's apacite.`
     )
   }
   if (['subfigure', 'subfig', 'subcaption'].some(name => have.has(name))) {
@@ -936,18 +1261,53 @@ function articleToAgu(text, journal, sourceClass) {
       'AGU does not accept subfigures; combine multi-part figures into one file.'
     )
   }
-  if (sourceClass !== 'article') {
+  const points = (findEnvironment(code, 'keypoints')?.body ?? '')
+    .split(/\\item(?![A-Za-z@])/)
+    .slice(1)
+    .map(clean)
+  if (points.length > 3) {
+    warnings.push(
+      `AGU allows up to three key points; there are ${points.length}.`
+    )
+  }
+  if (points.some(point => point.length > 140)) {
+    warnings.push('AGU allows 140 characters per key point; one is longer.')
+  }
+  if (!fromAgu && sourceClass !== 'article') {
     warnings.push(
       `Converted from the ${sourceClass} class: check the title block and any ${sourceClass}-specific commands.`
     )
   }
+  if (sourceClass === 'agutex') {
+    warnings.push(
+      'Converted from AGUTeX, AGU’s class before 2016: check the title block.'
+    )
+  }
 
-  text = swapClass(text, {
-    line: '\\documentclass[draft]{agujournal2019}',
-    version: 'AGU',
-    from: 'article',
-  })
-  if (findKept(text, 'article', 'date')) {
+  if (!fromAgu) {
+    text = swapClass(text, {
+      line: '\\documentclass[draft]{agujournal2019}',
+      version: 'AGU',
+      from: 'article',
+    })
+  } else if (sourceClass !== 'agujournal2019') {
+    // the options agujournal2019 has; not AGUTeX's journal options
+    const old = findCommands(codeView(text), 'documentclass')[0]
+    const line = text.slice(old.start, old.end)
+    const options = (old.optional[0] ?? '')
+      .split(',')
+      .map(option => option.trim())
+      .filter(option => ['draft', 'final', 'linenumbers'].includes(option))
+    text =
+      text.slice(0, old.start) +
+      `\\documentclass[${options.join(',') || 'draft'}]{agujournal2019}` +
+      text.slice(old.end)
+    text = insertLinesAfter(text, old.start, [
+      commented(line, `${sourceClass}, an older AGU class`),
+    ])
+    changes.unshift(`Document class: ${sourceClass} → agujournal2019`)
+  }
+  if (findKept(text, 'article', 'date') && !fromAgu) {
     changes.push('\\date commented out: agujournal2019 prints no date')
   }
   if (restored.length) {
@@ -1194,9 +1554,14 @@ function convertCitations(/** @type {string} */ text) {
 // ---------------------------------------------------------------------------
 // AGU -> standard article
 
-function aguToArticle(/** @type {string} */ text) {
-  const changes = ['Document class: agujournal2019 → article']
+/**
+ * @param {string} text
+ * @param {ReturnType<typeof detectTemplate>} current
+ */
+function aguToArticle(text, current) {
+  const changes = [`Document class: ${current.documentClass} → article`]
   const warnings = []
+  if (current.documentClass === 'agutex') text = fromAgutex(text)
   // What the switch to AGU added and nobody filled in goes again.
   const before = text
   for (const lines of [...Object.values(PLACEHOLDERS), AGU_FIX]) {
@@ -1222,13 +1587,14 @@ function aguToArticle(/** @type {string} */ text) {
   const pieces = [title, authors, ...affiliations, ...correspondings, keypoints]
     .filter(p => p != null)
     .sort((a, b) => b.start - a.start)
-  if (pieces.length) {
-    for (const p of pieces.slice(0, -1)) text = cut(text, p.start, p.end)
-    const first = /** @type {{start: number, end: number}} */ (pieces.at(-1))
-    text = text.slice(0, first.start) + TITLE_BLOCK + text.slice(first.end)
-  } else {
-    text = insertLinesAfter(text, beginDocument(code), [TITLE_BLOCK])
-  }
+  // \maketitle typesets, so the block goes where the first piece was only
+  // when that is in the body, else at the top of the body
+  const first = pieces.at(-1)
+  const at = first && first.start > beginDocument(code) ? first : null
+  for (const p of pieces) if (p !== at) text = cut(text, p.start, p.end)
+  text = at
+    ? text.slice(0, at.start) + TITLE_BLOCK + text.slice(at.end)
+    : insertLinesAfter(text, beginDocument(codeView(text)), [TITLE_BLOCK])
 
   // AGU's own lines are kept for the switch back (line numbers are AGU's
   // requirement, not an article's). One at a time: commenting out adds a
@@ -1339,14 +1705,14 @@ function aguToArticle(/** @type {string} */ text) {
   block.push(...keyNotes)
   const marker = text.indexOf(TITLE_BLOCK)
   text = block.length
-    ? text.replace(TITLE_BLOCK, block.join('\n'))
+    ? text.replace(TITLE_BLOCK, () => block.join('\n'))
     : cut(text, marker, marker + TITLE_BLOCK.length)
   text = swapClass(text, {
     line: '\\documentclass{article}',
     version: 'article',
     from: 'AGU',
   })
-  changes[0] = `Document class: agujournal2019 → ${detectTemplate(text).documentClass}`
+  changes[0] = `Document class: ${current.documentClass} → ${detectTemplate(text).documentClass}`
   changes.push(
     `Title block rewritten as \\title, \\author and \\maketitle${points.length ? '; key points kept as a section' : ''}`
   )

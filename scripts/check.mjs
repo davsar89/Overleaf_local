@@ -12,7 +12,7 @@ async function request(url,options={}){
  for(const cookie of response.headers.getSetCookie()){const pair=cookie.split(';')[0],i=pair.indexOf('=');cookies.set(pair.slice(0,i),pair.slice(i+1))}
  return response
 }
-const page=await request('/project');assert.equal(page.status,200);assert.equal(page.headers.get('x-overleaf-runtime'),'native-windows')
+const page=await request('/project');assert.equal(page.status,200);assert.equal(page.headers.get('x-overleaf-runtime'),process.platform==='win32'?'native-windows':'native-linux')
 const html=await page.text();assert(!html.includes('SITE IS CLOSED TO PUBLIC'))
 const csrf=html.match(/name="ol-csrfToken" content="([^"]+)"/)?.[1];assert(csrf,'CSRF token')
 for(const url of ['/','/launchpad','/login','/register','/logout'])assert.equal(new URL((await request(url)).url).pathname,'/project')
@@ -57,8 +57,10 @@ const indented=await indent({text:'\\begin{itemize}\n\\item Café one\n\\begin{e
 assert.equal(indented.status,200,await indented.clone().text())
 assert.equal((await indented.json()).text,'\\begin{itemize}\n    \\item Café one\n          \\begin{enumerate}\n              \\item Nested two\n          \\end{enumerate}\n\\end{itemize}\n')
 assert.equal((await indent({text:'x',indent:'x'})).status,400)
-// Tools → Change template: article → AGU (GRL) with its files and a History label, an offline-bundled
-// AGU compile with BibTeX, a journal change that edits one line, then two reverts back to the exact text.
+// Tools → Change template: article → AGU (GRL) writes main_agu.tex with its files and makes it the main
+// document, main.tex untouched; an offline-bundled AGU compile with BibTeX; a journal change edits one line
+// in place; the switch back writes main_article.tex; AGU again updates main_agu.tex after a History label;
+// two reverts bring main_agu.tex back; a folder in the way of a switch is refused.
 const templateArchive=archiver('zip'),templateChunks=[],templateZipped=new Promise((resolve,reject)=>{templateArchive.on('end',resolve);templateArchive.on('error',reject)})
 templateArchive.on('data',chunk=>templateChunks.push(chunk))
 templateArchive.append('\\documentclass{article}\n\\usepackage{graphicx}\n\\usepackage{natbib}\n\\title{Template switch check}\n\\author{Ada Lovelace\\\\University of Bergen\\\\ada@uib.no}\n\\date{October 2026}\n\\begin{document}\n\\maketitle\n\\section{Introduction}\nUpwelling brings cold water up \\citep{einstein1905}.\n\\bibliographystyle{plainnat}\n\\bibliography{references}\n\\end{document}\n',{name:'main.tex'})
@@ -72,29 +74,43 @@ const unzip=(buffer,name)=>new Promise((resolve,reject)=>yauzl.fromBuffer(buffer
  zip.on('entry',entry=>entry.fileName!==name?zip.readEntry():zip.openReadStream(entry,(error,stream)=>{if(error)return reject(error);const chunks=[];stream.on('data',chunk=>chunks.push(chunk)).on('error',reject).on('end',()=>resolve(Buffer.concat(chunks).toString('utf8')))}))
  zip.on('end',()=>reject(Error(`${name} is not in the project zip`)));zip.readEntry()
 }))
-const mainTex=async()=>unzip(Buffer.from(await (await request(`/Project/${tid}/download/zip`)).arrayBuffer()),'main.tex')
+const projectFile=async name=>unzip(Buffer.from(await (await request(`/Project/${tid}/download/zip`)).arrayBuffer()),name)
 const templateState=async()=>(await request(`/project/${tid}/journal-template`)).json()
 const templatePost=(body,suffix='')=>request(`/project/${tid}/journal-template${suffix}`,{method:'POST',headers:json,body:JSON.stringify(body)})
-const original=await mainTex()
+const templateSwitch=async body=>{const r=await templatePost(body);assert.equal(r.status,200,await r.clone().text());return r.json()}
+const original=await projectFile('main.tex')
 let template=await templateState()
 assert.equal(template.rootDocPath,'main.tex');assert.equal(template.current.template,'article');assert.equal(template.lastChange,null);assert(template.journals.includes('Geophysical Research Letters'))
+assert.deepEqual(template.targets,{agu:{path:'main_agu.tex',exists:false,inPlace:false},article:{path:'main_article.tex',exists:false,inPlace:false}})
 assert.equal((await templatePost({template:'agu'})).status,400);assert.equal((await templatePost({template:'agu',journal:'Nature'})).status,400)
-const switched=await templatePost({template:'agu',journal:'Geophysical Research Letters'});assert.equal(switched.status,200,await switched.clone().text())
-assert((await switched.json()).changes.includes('Added agujournal2019.cls and trackchanges.sty'))
-template=await templateState();assert.equal(template.current.journal,'Geophysical Research Letters');assert.equal(template.lastChange.description,'Standard article → AGU journal (Geophysical Research Letters)')
-const agu=await mainTex();assert.match(agu,/^\\documentclass\[draft\]\{agujournal2019\}$/m);assert.match(agu,/cold water up \\cite\{einstein1905\}\./)
+let switched=await templateSwitch({template:'agu',journal:'Geophysical Research Letters'})
+assert(switched.changes.includes('Added agujournal2019.cls and trackchanges.sty'));assert.deepEqual([switched.path,switched.created,switched.previous],['main_agu.tex',true,'main.tex'])
+// nothing was overwritten, so no label; the new file is the main document and follows AGU's template
+template=await templateState();assert.equal(template.rootDocPath,'main_agu.tex');assert.equal(template.current.journal,'Geophysical Research Letters');assert.equal(template.lastChange,null);assert.deepEqual(template.corrections,[])
+assert.equal(await projectFile('main.tex'),original)
+const agu=await projectFile('main_agu.tex');assert.match(agu,/^\\documentclass\[draft\]\{agujournal2019\}$/m);assert.match(agu,/cold water up \\cite\{einstein1905\}\./)
 const entities=(await (await request(`/project/${tid}/entities`)).json()).entities.map(entity=>entity.path);assert(entities.includes('/agujournal2019.cls')&&entities.includes('/trackchanges.sty'),JSON.stringify(entities))
+// the compile uses the main document, main_agu.tex
 const aguCompiled=await (await request(`/project/${tid}/compile`,{method:'POST',headers:json,body:JSON.stringify({stopOnFirstError:true})})).json();assert.equal(aguCompiled.status,'success',JSON.stringify(aguCompiled))
 const aguLog=await (await request(aguCompiled.outputFiles.find(file=>file.path==='output.log').url)).text();fs.writeFileSync(path.join(output,'agu-switch.log'),aguLog)
-assert.match(aguLog,/Document Class: agujournal2019/);assert.doesNotMatch(aguLog,/undefined citations|Citation .* undefined/);assert(aguCompiled.outputFiles.some(file=>file.path==='output.bbl'))
-assert.equal((await templatePost({template:'agu',journal:'JGR: Space Physics'})).status,200)
-const jgr=await mainTex(),aguLines=agu.split('\n');assert.deepEqual(jgr.split('\n').filter((line,i)=>line!==aguLines[i]),['\\journalname{JGR: Space Physics}'])
-assert.deepEqual(await (await templatePost({template:'agu',journal:'JGR: Space Physics'})).json(),{unchanged:true,changes:[],warnings:[]})
-template=await templateState();assert.equal(template.lastChange.description,'AGU journal (Geophysical Research Letters) → AGU journal (JGR: Space Physics)')
+assert.match(aguLog,/Document Class: agujournal2019/);assert.match(aguLog,/main_agu\.tex/);assert.doesNotMatch(aguLog,/undefined citations|Citation .* undefined/);assert(aguCompiled.outputFiles.some(file=>file.path==='output.bbl'))
+switched=await templateSwitch({template:'agu',journal:'JGR: Space Physics'});assert.deepEqual([switched.path,switched.previous],['main_agu.tex',null])
+const jgr=await projectFile('main_agu.tex'),aguLines=agu.split('\n');assert.deepEqual(jgr.split('\n').filter((line,i)=>line!==aguLines[i]),['\\journalname{JGR: Space Physics}'])
+assert.deepEqual(await templateSwitch({template:'agu',journal:'JGR: Space Physics'}),{unchanged:true,changes:[],warnings:[]})
+template=await templateState();assert.equal(template.lastChange.description,'AGU journal (Geophysical Research Letters) → AGU journal (JGR: Space Physics) [main_agu.tex]')
+const toArticle=await templateSwitch({template:'article'});assert.deepEqual([toArticle.path,toArticle.created,toArticle.previous],['main_article.tex',true,'main_agu.tex'])
+template=await templateState();assert.equal(template.rootDocPath,'main_article.tex');assert.equal(template.current.template,'article');assert.match(await projectFile('main_article.tex'),/^\\documentclass\{article\}$/m)
+switched=await templateSwitch({template:'agu',journal:'Geophysical Research Letters'});assert.deepEqual([switched.path,switched.created,switched.previous],['main_agu.tex',false,'main_article.tex'])
+template=await templateState();assert.equal(template.rootDocPath,'main_agu.tex');assert.equal(template.lastChange.description,'Standard article → AGU journal (Geophysical Research Letters) [main_agu.tex]')
 assert.equal((await templatePost({labelId:'0123456789abcdef01234567'},'/revert')).status,404);assert.equal((await templatePost({labelId:'x'},'/revert')).status,400)
-assert.equal((await templatePost({labelId:template.lastChange.id},'/revert')).status,200);assert.equal(await mainTex(),agu)
-template=await templateState();assert.equal(template.current.journal,'Geophysical Research Letters')
-assert.equal((await templatePost({labelId:template.lastChange.id},'/revert')).status,200);assert.equal(await mainTex(),original)
-template=await templateState();assert.equal(template.current.template,'article');assert.equal(template.lastChange,null)
+assert.equal((await templatePost({labelId:template.lastChange.id},'/revert')).status,200);assert.equal(await projectFile('main_agu.tex'),jgr)
+template=await templateState();assert.equal(template.current.journal,'JGR: Space Physics')
+assert.equal((await templatePost({labelId:template.lastChange.id},'/revert')).status,200);assert.equal(await projectFile('main_agu.tex'),agu)
+template=await templateState();assert.equal(template.lastChange,null);assert.equal(await projectFile('main.tex'),original)
+// main_article.tex replaced by a folder of that name: the switch back refuses to write over it
+assert.equal((await request(`/project/${tid}/doc/${toArticle.docId}`,{method:'DELETE',headers:{'x-csrf-token':csrf}})).status,204)
+assert.equal((await request(`/project/${tid}/folder`,{method:'POST',headers:json,body:JSON.stringify({name:'main_article.tex'})})).status,200)
+const blocked=await templatePost({template:'article'});assert.equal(blocked.status,409);assert.match((await blocked.json()).message,/folder named main_article\.tex/)
+template=await templateState();assert.equal(template.rootDocPath,'main_agu.tex');assert.equal(await projectFile('main_agu.tex'),agu)
 const result={url:base,projectId:id,pdfBytes:bytes.length,zipBytes:zipBytes.length,passed:['no-login','redirects','csrf','origin','zip-import','nested-file-compile','pdf-download','zip-export','history','synctex','wordcount','latexindent','journal-template']}
 fs.writeFileSync(path.join(output,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result))
