@@ -16,6 +16,7 @@ import { isAcceptableFile } from '@/features/file-tree/util/is-acceptable-file'
 import {
   GitError,
   GitErrorMessage,
+  GitRoute,
   runGitJob,
 } from '@/features/git-sync/components/git-shared'
 
@@ -211,18 +212,18 @@ function UploadFolderModal({
         />
         {git && !progress && (
           <div>
-            <p>
-              <strong>{t('git_repository')}</strong> ·{' '}
-              {git.info.branch
-                ? t('git_branch_x', { branch: git.info.branch })
-                : t('git_error_detached_head')}{' '}
-              ·{' '}
-              {git.info.remotes.length
-                ? git.info.remotes.map(r => `${r.name} ${r.url}`).join(', ')
-                : t('git_no_remote')}
-              {git.info.uncommitted > 0 &&
-                ` · ${t('git_n_uncommitted', { count: git.info.uncommitted })}`}
-            </p>
+            <GitRoute
+              branch={git.info.branch}
+              remote={
+                git.info.remotes.find(r => r.name === 'origin') ??
+                git.info.remotes[0]
+              }
+              extra={
+                git.info.uncommitted
+                  ? t('git_n_uncommitted', { count: git.info.uncommitted })
+                  : undefined
+              }
+            />
             {git.info.busy && <p>{t('git_error_operation_in_progress')}</p>}
             {git.info.linkedProjectId ? (
               <p>

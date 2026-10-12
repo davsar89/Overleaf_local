@@ -62,20 +62,21 @@ document, the files it includes in reading order, its bibliography and figures, 
 rest), by **Name** or by **Last modified**.
 **Git:** **New Project > Git repository** clones a repository (HTTPS or SSH, any host).
 **Existing folder** on a folder in a Git repository offers **Open linked**: the project
-stays linked to that folder. **Tools > Set up Git…** gives any other project a repository
+stays linked to that folder. **Tools > Set up Git** gives any other project a repository
 in the app's data folder, with an optional remote. **Sync** (top bar, or **Tools > Sync
-with Git…**) lists the project's changes with a commit message; Enter commits them in the
+with Git**) lists the project's changes with a commit message; Enter commits them in the
 folder, merges new commits from the folder and the remote into the project, and pushes.
 Files reach the folder only then. Sync stops on uncommitted changes in the folder, and on
 clashing edits, which **Keep my version** or **Use the remote version** settles (History
 can undo). It never force-pushes or touches files the project doesn't hold (`.gitignore`,
-CI files, other folders of the repository). **Tools > Git settings…** changes the remote,
+CI files, other folders of the repository). **Tools > Git settings** changes the remote,
 tests the connection, switches branch and stops syncing (the folder stays). SSH uses your
 `~/.ssh` setup, then each key there on its own (a passphrase-protected key needs
 ssh-agent); HTTPS uses your Git credential manager. The app stores no passwords or tokens.
 A changed file over 100 MB, or over 1000 MB of project files, is refused. Git must be
 installed (Windows: Git for Windows). **File > Show project folder** opens the linked
 folder, or for a project without Git its compile folder, where edits are not saved.
+**File > Back to your projects** returns to the project list (New project, imports).
 **Tools > Change template** switches the main document between a standard article and
 the AGU journal template (`agujournal2019`), or between AGU journals. The original stays
 as it is: the result goes to a file next to it named for the template (`main.tex` →
@@ -132,7 +133,7 @@ latexmk and latexindent, Ghostscript for EPS figures, poppler-utils, fontconfig,
 ssh for Git sync, and the usual Electron libraries):
 
 ```bash
-sudo apt install ./local-overleaf-desktop_0.1.1_amd64.deb
+sudo apt install ./local-overleaf-desktop_0.1.2_amd64.deb
 ```
 
 Then open **Local Overleaf Desktop** from the applications menu, or run

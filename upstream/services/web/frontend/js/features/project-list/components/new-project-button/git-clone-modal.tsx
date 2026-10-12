@@ -10,6 +10,9 @@ import {
 import OLButton from '@/shared/components/ol/ol-button'
 import OLFormControl from '@/shared/components/ol/ol-form-control'
 import OLFormLabel from '@/shared/components/ol/ol-form-label'
+import OLFormText from '@/shared/components/ol/ol-form-text'
+import LoadingSpinner from '@/shared/components/loading-spinner'
+import MaterialIcon from '@/shared/components/material-icon'
 import { useFeatureFlag } from '@/shared/context/split-test-context'
 import {
   GitError,
@@ -19,7 +22,7 @@ import {
 
 /**
  * Desktop: a new project from a Git repository (any host, HTTPS or SSH), cloned on this computer.
- * The project syncs with it (Tools ▸ Sync with Git…).
+ * The project syncs with it (Tools ▸ Sync with Git).
  */
 function GitCloneModal({
   onHide,
@@ -81,9 +84,10 @@ function GitCloneModal({
             id="git-clone-url"
             value={url}
             onChange={event => setUrl(event.target.value)}
-            placeholder="https://github.com/user/paper.git  ·  git@gitlab.com:user/paper.git"
+            placeholder="https://github.com/user/paper.git"
           />
-          <OLFormLabel htmlFor="git-clone-branch" className="mt-2">
+          <OLFormText>{t('git_url_help')}</OLFormText>
+          <OLFormLabel htmlFor="git-clone-branch" className="mt-3">
             {t('git_branch_optional')}
           </OLFormLabel>
           <OLFormControl
@@ -91,14 +95,14 @@ function GitCloneModal({
             value={branch}
             onChange={event => setBranch(event.target.value)}
           />
-          <p className="small mt-2">{t('git_credentials_explanation')}</p>
+          <div className="git-card git-muted mt-4">
+            <MaterialIcon type="key" />
+            {t('git_credentials_explanation')}
+          </div>
           {cloning && (
             <div aria-live="polite">
-              <p>{t('git_cloning')}</p>
-              <progress
-                className="w-100"
-                value={percent ?? undefined}
-                max={100}
+              <LoadingSpinner
+                loadingText={`${t('git_cloning')} ${percent == null ? '' : `${percent}%`}`}
               />
             </div>
           )}

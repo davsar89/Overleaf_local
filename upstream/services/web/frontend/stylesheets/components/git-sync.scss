@@ -1,0 +1,96 @@
+// Desktop: the Git dialogs (Sync with Git, Git settings, New project ▸ Git repository, Existing
+// folder on a Git folder)
+
+// branch → remote, or a folder: a light card
+.git-card {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-04);
+  padding: var(--spacing-04) var(--spacing-05);
+  margin-bottom: var(--spacing-05);
+  border-radius: var(--border-radius-medium);
+  background-color: var(--bg-secondary-themed);
+
+  .material-symbols {
+    color: var(--content-secondary-themed);
+  }
+}
+
+// a URL or a path: one line, cut with … (whole in its tooltip)
+.git-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--bs-font-monospace);
+  font-size: var(--font-size-02);
+  color: var(--content-secondary-themed);
+}
+
+// a folder: cut at its start instead, so its own name stays in view (the path inside a <bdi>)
+.git-path-end {
+  direction: rtl;
+  text-align: left;
+}
+
+.git-muted {
+  color: var(--content-secondary-themed);
+  font-size: var(--font-size-02);
+}
+
+// the files a Sync commits
+.git-changes {
+  list-style: none;
+  max-height: 14rem;
+  overflow-y: auto;
+  margin: 0 0 var(--spacing-05);
+  padding: var(--spacing-02) 0;
+  border: 1px solid var(--border-divider-themed);
+  border-radius: var(--border-radius-medium);
+
+  li {
+    display: flex;
+    gap: var(--spacing-04);
+    padding: var(--spacing-01) var(--spacing-05);
+    font-family: var(--bs-font-monospace);
+    font-size: var(--font-size-02);
+  }
+}
+
+.git-status {
+  width: 1ch;
+  font-weight: 600;
+}
+
+.git-status-A {
+  color: var(--content-positive-themed);
+}
+
+.git-status-M {
+  color: var(--content-warning-themed);
+}
+
+.git-status-D {
+  color: var(--content-danger-themed);
+}
+
+// Git settings: a label, then its content
+.git-settings-row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: var(--spacing-02) var(--spacing-05);
+  align-items: center;
+  padding: var(--spacing-05) 0;
+
+  & + & {
+    border-top: 1px solid var(--border-divider-themed);
+  }
+
+  > :first-child {
+    font-weight: 600;
+  }
+
+  > :nth-child(n + 3) {
+    grid-column: 2;
+  }
+}

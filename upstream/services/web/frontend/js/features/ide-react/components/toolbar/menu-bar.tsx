@@ -28,6 +28,7 @@ import { useProjectSettingsContext } from '@/features/ide-settings/context/proje
 import getMeta from '@/utils/meta'
 import EditorCloneProjectModalWrapper from '@/features/clone-project-modal/components/editor-clone-project-modal-wrapper'
 import useOpenProject from '@/shared/hooks/use-open-project'
+import { useLocation } from '@/shared/hooks/use-location'
 import importOverleafModules from '../../../../../macros/import-overleaf-module.macro'
 import ReviewModeOptions from './review-mode-options'
 
@@ -55,6 +56,7 @@ export const ToolbarMenuBar = () => {
   const [showPublicationUnitsModal, setShowPublicationUnitsModal] =
     useState(false)
   const openProject = useOpenProject()
+  const location = useLocation()
 
   const anonymous = getMeta('ol-anonymous')
   const showSupport = getMeta('ol-showSupport')
@@ -106,8 +108,23 @@ export const ToolbarMenuBar = () => {
         },
         id: 'publication_units',
       },
+      {
+        type: 'command',
+        label: t('back_to_your_projects'),
+        // desktop: the start screen (projects, New project), like the logo's link
+        handler: () => location.assign('/project'),
+        id: 'back_to_projects',
+      },
     ],
-    [t, setView, view, wordCountEnabled, anonymous, isDisabledDueToNetworkStall]
+    [
+      t,
+      setView,
+      view,
+      wordCountEnabled,
+      anonymous,
+      isDisabledDueToNetworkStall,
+      location,
+    ]
   )
   const fileMenuStructure: MenuStructure = useMemo(
     () => [
@@ -140,6 +157,7 @@ export const ToolbarMenuBar = () => {
         id: 'settings',
         children: ['open-settings'],
       },
+      { id: 'file-close', children: ['back_to_projects'] },
     ],
     [t]
   )

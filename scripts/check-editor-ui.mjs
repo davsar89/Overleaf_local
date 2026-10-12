@@ -11,8 +11,9 @@
 //   Publication units estimates PU; the window title names no online editor;
 // - New project > Existing folder imports a folder without .git and build files;
 // - the file tree starts in Auto order (main document first) and its sort menu switches to Name;
-// - Git: New project > Git repository clones and opens; Tools > Sync with Git… shows the edit and
-//   Enter pushes it; Existing folder on a Git folder opens it linked;
+// - Git: New project > Git repository clones and opens; Tools > Sync with Git shows the edit and
+//   Enter pushes it; Git settings tests the remote; File > Back to your projects leaves the editor;
+//   Existing folder on a Git folder opens it linked (screenshots of each: verification/ui-*.png);
 // - Insert figure > Upload from computer saves 50% growth.png as 50_ growth.png.
 // Start the dev server first (node scripts/start.mjs --dev), then run:
 //   npx electron scripts/check-editor-ui.mjs
@@ -94,6 +95,13 @@ async function clickText(selector,text,ms=5000){
   return hit.text
 }
 const pass=message=>console.log('PASS '+message)
+// Saves verification/ui-<name>.png: the element matching `selector` (the whole window without one),
+// once its fade-in is over. For looking at the dialogs and menus, in light and dark themes.
+async function shot(name,selector){
+  await sleep(400)
+  const rect=selector&&await js(`(()=>{const b=document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();return b&&{x:Math.max(0,Math.floor(b.left)-8),y:Math.max(0,Math.floor(b.top)-8),width:Math.ceil(b.width)+16,height:Math.ceil(b.height)+16}})()`)
+  fs.writeFileSync(path.join(output,`ui-${name}.png`),(await win.webContents.capturePage(rect||undefined)).toPNG())
+}
 
 async function checkContextMenu(){
   const pdfText='.pdfjs-viewer-inner .textLayer span'
@@ -309,19 +317,28 @@ async function checkFileTreeSort(){
   const top=`[...document.querySelectorAll('[data-testid=file-tree-list-root] > .file-tree-folder-list-inner > li[role=treeitem]')].map(li=>li.getAttribute('aria-label')).join(',')`
   await until('the Auto order',`${top}==='main.tex,sec'`,30000)
   pass('the file tree starts in Auto order: main.tex, then sec/ (it holds the file main.tex includes)')
+  await shot('sort-button','.file-tree-toolbar')
+  const toggle=await js(`(b=>({x:Math.round(b.left+b.width/2),y:Math.round(b.top+b.height/2)}))(document.querySelector('#file-tree-sort-toggle').getBoundingClientRect())`)
+  win.webContents.sendInputEvent({type:'mouseMove',...toggle});await shot('sort-button-hover','.file-tree-toolbar')
   await clickText('#file-tree-sort-toggle','')
+  // the file tree panel clips what sticks out of it
+  await until('the sort menu, within the file tree panel',`(m=>{if(!m)return false;const r=m.getBoundingClientRect(),p=m.closest('.file-tree-panel').getBoundingClientRect();return r.left>=p.left&&r.right<=p.right})(document.querySelector('.dropdown-menu.show'))`,5000)
+  await shot('sort-menu','.dropdown-menu.show')
   await clickText('.dropdown-menu.show .dropdown-item','Name')
   await until('the Name order',`${top}==='sec,main.tex'`,5000)
   await clickText('#file-tree-sort-toggle','')
   await clickText('.dropdown-menu.show .dropdown-item','Auto')
   await until('the Auto order again',`${top}==='main.tex,sec'`,5000)
-  pass('the sort menu switches to Name (folders first) and back to Auto')
+  pass('the sort menu fits the file tree panel and switches to Name (folders first) and back to Auto')
+  await clickText('.ide-redesign-toolbar-menu-bar button','Tools');await clickText('.dropdown-menu.show .dropdown-item','Set up Git')
+  await until('Set up Git',`!!document.querySelector('#git-setup-url')`,10000);await shot('git-setup','#git-settings-modal .modal-content')
+  key('Escape')
 }
 
 // Git, through the UI: New project > Git repository clones a repository (file://) and opens it; an
-// edit shows in Tools > Sync with Git…, whose Sync button has the focus (Enter syncs) and pushes it;
-// the toolbar has a Sync button and File a Show project folder item; New project > Existing folder
-// on a Git folder offers Open linked.
+// edit shows in Tools > Sync with Git, whose Sync button has the focus (Enter syncs) and pushes it;
+// Git settings tests the remote; the toolbar has a Sync button; File has Show project folder and Back
+// to your projects; New project > Existing folder on a Git folder offers Open linked.
 async function checkGit(){
   // the check's own folders: a new one each run (the previous run's project is still linked to its
   // folder); older ones go once Windows lets go of them (the last window, a virus scan)
@@ -340,6 +357,7 @@ async function checkGit(){
   await win.loadURL(base+'/project')
   await clickText('button','New project');await clickText('.dropdown-item','Git repository')
   await until('the clone dialog',`document.activeElement?.id==='git-clone-url'`,10000)
+  await shot('git-clone','#git-clone-modal .modal-content')
   // Enter as typed: its char event is what submits a form
   const enter=()=>{for(const type of ['keyDown','char','keyUp'])win.webContents.sendInputEvent({type,keyCode:type==='char'?'\r':'Enter'})}
   win.webContents.insertText(pathToFileURL(bare).href)
@@ -348,30 +366,50 @@ async function checkGit(){
   const cloned=await projectId()
   pass('New project → Git repository clones the repository and opens it as a project')
 
-  await until('the toolbar Sync button',`!!document.querySelector('button[aria-label="Sync with Git…"]')`,30000)
+  await until('the toolbar Sync button',`!!document.querySelector('button[aria-label="Sync with Git"]')`,30000)
   // words the spell checker knows: a marked word splits the line's text
   const line=await textPoint('.cm-content *','A plain check line');mouse(line.x,line.y);key('End')
   win.webContents.insertText(' Edited in the UI.')
   // the editor sends its edits a moment later: wait until the server has them
   await until('the edit on the server',`fetch('/project/${cloned}/git?summary=1').then(r=>r.json()).then(i=>i.changes.length===1)`,30000)
-  await clickText('.ide-redesign-toolbar-menu-bar button','Tools');await clickText('.dropdown-menu.show .dropdown-item','Sync with Git…')
-  await until('the summary',`document.querySelector('#git-sync-modal')?.textContent.includes('main.tex')&&document.activeElement?.textContent==='Sync'`,30000)
+  await clickText('.ide-redesign-toolbar-menu-bar button','Tools')
+  await until('the Tools menu',`!!document.querySelector('.dropdown-menu.show')`,5000);await shot('menu-tools','.dropdown-menu.show')
+  await clickText('.dropdown-menu.show .dropdown-item','Sync with Git')
+  await until('the summary',`document.querySelector('#git-sync-modal')?.textContent.includes('main.tex')&&document.activeElement?.matches('#git-sync-modal button[type=submit]')`,30000)
+  await shot('git-sync','#git-sync-modal .modal-content')
   assert.equal(await js(`document.querySelector('#git-commit-message').value`),'Edit main.tex')
   enter()
   await until('the sync result',`/Committed 1 file · pushed to origin\\/main/.test(document.querySelector('#git-sync-modal')?.textContent)`,60000)
   assert.match(git(bare,'show','main:main.tex'),/A plain check line\. Edited in the UI\./)
+  await shot('git-sync-done','#git-sync-modal .modal-content')
   await clickText('#git-sync-modal button','Close')
-  pass('Tools → Sync with Git… lists the edit with a commit message; Enter syncs and pushes it')
+  pass('Tools → Sync with Git lists the edit with a commit message; Enter syncs and pushes it')
+  await clickText('.ide-redesign-toolbar-menu-bar button','Tools');await clickText('.dropdown-menu.show .dropdown-item','Git settings')
+  await clickText('#git-settings-modal button','Test connection',10000)
+  await until('the connection test',`document.querySelector('#git-settings-modal').textContent.includes('Can read')`,30000)
+  await shot('git-settings','#git-settings-modal .modal-content')
+  await clickText('#git-settings-modal button','Edit')
+  await until('the remote URL input',`document.querySelector('#git-settings-modal input')?.value.startsWith('file:')`,5000)
+  await shot('git-settings-edit','#git-settings-modal .modal-content')
+  key('Escape')
+  pass('Tools → Git settings tests the remote; Edit shows its URL in an input')
   await clickText('.ide-redesign-toolbar-menu-bar button','File')
   await until('Show project folder in File',`[...document.querySelectorAll('.dropdown-menu.show .dropdown-item')].some(e=>e.textContent.includes('Show project folder'))`,5000)
-  key('Escape')
+  await shot('menu-file','.dropdown-menu.show')
+  await clickText('.dropdown-menu.show .dropdown-item','Back to your projects')
+  const listed=`location.pathname==='/project'&&[...document.querySelectorAll('button')].some(b=>b.textContent.includes('New project'))`
+  for(const deadline=Date.now()+30000;;await sleep(250)){
+    try{if(await js(listed))break}catch{} // navigating
+    if(Date.now()>deadline)throw new Error('File → Back to your projects did not open the project list')
+  }
+  pass('File → Back to your projects opens the project list')
 
   const folder=path.join(dir,'Linked thesis')
   fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'main.tex'),main);git(folder,'init','-q');git(folder,'add','-A');git(folder,'commit','-qm','Start')
-  await win.loadURL(base+'/project')
   await clickText('button','New project');await clickText('.dropdown-item','Existing folder')
   await until('the folder dialog',`!!document.querySelector('#upload-folder-modal input[type=file]')`,10000)
   await setFiles('#upload-folder-modal input[type=file]',[folder])
+  await until('the Git panel',`!!document.querySelector('#upload-folder-modal .git-card')`,15000);await shot('git-folder','#upload-folder-modal .modal-content')
   await clickText('#upload-folder-modal button','Open linked',15000)
   const linked=await projectId()
   const info=await js(`fetch('/project/${linked}/git').then(r=>r.json())`)

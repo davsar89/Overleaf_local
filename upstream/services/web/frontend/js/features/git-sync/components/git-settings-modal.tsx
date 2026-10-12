@@ -11,6 +11,7 @@ import OLButton from '@/shared/components/ol/ol-button'
 import OLFormControl from '@/shared/components/ol/ol-form-control'
 import OLFormLabel from '@/shared/components/ol/ol-form-label'
 import OLFormSelect from '@/shared/components/ol/ol-form-select'
+import OLFormText from '@/shared/components/ol/ol-form-text'
 import LoadingSpinner from '@/shared/components/loading-spinner'
 import { getJSON, postJSON } from '@/infrastructure/fetch-json'
 import { useProjectContext } from '@/shared/context/project-context'
@@ -25,8 +26,8 @@ type Tested = {
 }
 
 /**
- * Desktop: Git settings (folder, remote, branch, stop syncing), or Set up Git for a project that
- * has none: a repository of the app's, with an optional remote.
+ * Desktop: Git settings (folder, the remote Sync uses, branch, stop syncing), or Set up Git for a
+ * project that has none: a repository of the app's, with an optional remote.
  */
 export default function GitSettingsModal({
   show,
@@ -41,6 +42,7 @@ export default function GitSettingsModal({
   const { projectId } = useProjectContext()
   const [info, setInfo] = useState<GitInfo>()
   const [url, setUrl] = useState('')
+  const [editing, setEditing] = useState(false)
   const [branch, setBranch] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<GitError>()
@@ -53,6 +55,7 @@ export default function GitSettingsModal({
         setInfo(info)
         setBranch(info.branch)
         setUrl(info.remotes?.find(r => r.name === info.remote)?.url ?? '')
+        setEditing(false)
       })
       .catch(() => setError({ key: 'git_error_failed' }))
   }, [projectId])
@@ -80,19 +83,21 @@ export default function GitSettingsModal({
     }
   }
   const base = `/project/${projectId}/git`
-  const remote = info?.remote ?? 'origin'
+  const remote = info?.remotes?.find(r => r.name === info.remote)
+  const setup = info?.linked === false
 
   return (
     <OLModal show={show} onHide={onHide} id="git-settings-modal" animation>
       <OLModalHeader>
         <OLModalTitle as="h3">
-          {info?.linked === false ? t('set_up_git') : t('git_settings')}
+          {setup ? t('set_up_git') : t('git_settings')}
         </OLModalTitle>
       </OLModalHeader>
       <OLModalBody>
         {!info && !error && <LoadingSpinner />}
-        {info?.linked === false && (
+        {setup && (
           <form
+            id="git-setup-form"
             onSubmit={event => {
               event.preventDefault()
               act('setup', async () => {
@@ -101,7 +106,7 @@ export default function GitSettingsModal({
               })
             }}
           >
-            <p>
+            <p className="git-muted">
               {info.gitMissing
                 ? t('git_error_git_missing')
                 : t('git_setup_explanation')}
@@ -115,132 +120,174 @@ export default function GitSettingsModal({
               onChange={event => setUrl(event.target.value)}
               placeholder="git@github.com:user/paper.git"
             />
-            <p className="small">{t('git_credentials_explanation')}</p>
-            <OLButton
-              type="submit"
-              variant="primary"
-              disabled={!!busy || info.gitMissing}
-            >
-              {t('set_up_git')}
-            </OLButton>
+            <OLFormText>{t('git_credentials_explanation')}</OLFormText>
           </form>
         )}
         {info?.linked && (
           <>
-            <h4>{t('folder')}</h4>
-            <p>
-              <code>{info.folder}</code>{' '}
-              <OLButton
-                variant="link"
-                onClick={() =>
-                  postJSON(`/project/${projectId}/show-folder`).catch(() => {})
-                }
-              >
-                {t('show_folder')}
-              </OLButton>
-            </p>
             {info.problem && <GitErrorMessage error={info.problem} />}
+            <div className="git-settings-row">
+              <span>{t('folder')}</span>
+              <div className="d-flex align-items-center gap-2">
+                <span
+                  className="git-path git-path-end flex-grow-1"
+                  title={info.folder}
+                >
+                  <bdi>{info.folder}</bdi>
+                </span>
+                <OLButton
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    postJSON(`/project/${projectId}/show-folder`).catch(
+                      () => {}
+                    )
+                  }
+                >
+                  {t('open_folder')}
+                </OLButton>
+              </div>
+              {info.owned && (
+                <span className="git-muted">{t('git_folder_owned')}</span>
+              )}
+            </div>
 
-            <h4>{t('git_remote')}</h4>
-            {info.remotes.map(r => (
-              <p key={r.name}>
-                <strong>{r.name}</strong> <code>{r.url}</code>{' '}
-                <OLButton
-                  variant="link"
-                  disabled={!!busy}
-                  onClick={() =>
-                    act('remove', () =>
-                      postGit(`${base}/remote`, { name: r.name })
-                    )
-                  }
-                >
-                  {t('remove')}
-                </OLButton>
-              </p>
-            ))}
-            {info.remotes.length === 0 && <p>{t('git_no_remote')}</p>}
-            <form
-              className="d-flex gap-2"
-              onSubmit={event => {
-                event.preventDefault()
-                act('remote', () =>
-                  postGit(`${base}/remote`, { name: remote, url: url.trim() })
-                )
-              }}
-            >
-              <OLFormControl
-                aria-label={t('git_remote_url')}
-                value={url}
-                onChange={event => setUrl(event.target.value)}
-                placeholder="git@github.com:user/paper.git"
-              />
-              <OLButton
-                type="submit"
-                variant="secondary"
-                disabled={!!busy || !url.trim()}
-              >
-                {info.remotes.length ? t('change') : t('add')}
-              </OLButton>
-            </form>
-            {info.remote && (
-              <p>
-                <OLButton
-                  variant="link"
-                  disabled={!!busy}
-                  onClick={() =>
-                    act('test', async () =>
-                      setTested(await runGitJob<Tested>(`${base}/test`, {}))
-                    )
-                  }
-                >
-                  {t('git_test_connection')}
-                </OLButton>
-                {busy === 'test' && <LoadingSpinner />}
-                {tested && (
-                  <span aria-live="polite">
-                    {[
-                      t('git_can_read'),
-                      tested.write === true && t('git_can_write'),
-                      tested.write === false && t('git_cannot_write'),
-                      tested.key && t('git_ssh_key_used', { key: tested.key }),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+            <div className="git-settings-row">
+              <span>{t('git_remote')}</span>
+              {remote && !editing ? (
+                <div className="d-flex align-items-center gap-2">
+                  <strong>{remote.name}</strong>
+                  <span className="git-path flex-grow-1" title={remote.url}>
+                    {remote.url}
                   </span>
-                )}
-              </p>
-            )}
-            {tested?.detail && <pre>{tested.detail}</pre>}
+                  <OLButton
+                    size="sm"
+                    variant="secondary"
+                    disabled={!!busy}
+                    onClick={() => setEditing(true)}
+                  >
+                    {t('edit')}
+                  </OLButton>
+                  <OLButton
+                    size="sm"
+                    variant="secondary"
+                    disabled={!!busy}
+                    onClick={() =>
+                      act('remove', () =>
+                        postGit(`${base}/remote`, { name: remote.name })
+                      )
+                    }
+                  >
+                    {t('remove')}
+                  </OLButton>
+                </div>
+              ) : (
+                <form
+                  className="d-flex gap-2"
+                  onSubmit={event => {
+                    event.preventDefault()
+                    act('remote', () =>
+                      postGit(`${base}/remote`, {
+                        name: remote?.name ?? 'origin',
+                        url: url.trim(),
+                      })
+                    )
+                  }}
+                >
+                  <OLFormControl
+                    size="sm"
+                    aria-label={t('git_remote_url')}
+                    value={url}
+                    onChange={event => setUrl(event.target.value)}
+                    placeholder="git@github.com:user/paper.git"
+                  />
+                  <OLButton
+                    size="sm"
+                    type="submit"
+                    variant="primary"
+                    disabled={!!busy || !url.trim()}
+                  >
+                    {remote ? t('save') : t('add')}
+                  </OLButton>
+                  {remote && (
+                    <OLButton
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setEditing(false)}
+                    >
+                      {t('cancel')}
+                    </OLButton>
+                  )}
+                </form>
+              )}
+              {remote && !editing && (
+                <div className="d-flex align-items-center gap-2">
+                  <OLButton
+                    size="sm"
+                    variant="secondary"
+                    disabled={!!busy}
+                    onClick={() =>
+                      act('test', async () =>
+                        setTested(await runGitJob<Tested>(`${base}/test`, {}))
+                      )
+                    }
+                  >
+                    {t('git_test_connection')}
+                  </OLButton>
+                  {busy === 'test' && <LoadingSpinner />}
+                  {tested && (
+                    <span className="git-muted" aria-live="polite">
+                      {[
+                        t('git_can_read'),
+                        tested.write === true && t('git_can_write'),
+                        tested.write === false && t('git_cannot_write'),
+                        tested.key &&
+                          t('git_ssh_key_used', { key: tested.key }),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  )}
+                </div>
+              )}
+              {tested?.detail && (
+                <pre className="git-muted mb-0">{tested.detail}</pre>
+              )}
+            </div>
 
-            <h4>{t('git_branch')}</h4>
-            <form
-              className="d-flex gap-2"
-              onSubmit={event => {
-                event.preventDefault()
-                act('switch', () => runGitJob(`${base}/switch`, { branch }))
-              }}
-            >
-              <OLFormSelect
-                aria-label={t('git_branch')}
-                value={branch}
-                onChange={event => setBranch(event.target.value)}
+            <div className="git-settings-row">
+              <span>{t('git_branch')}</span>
+              <form
+                className="d-flex gap-2"
+                onSubmit={event => {
+                  event.preventDefault()
+                  act('switch', () => runGitJob(`${base}/switch`, { branch }))
+                }}
               >
-                {[...new Set([info.branch, ...info.branches])].map(name => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </OLFormSelect>
-              <OLButton
-                type="submit"
-                variant="secondary"
-                disabled={!!busy || branch === info.branch}
-              >
-                {t('git_switch_branch')}
-              </OLButton>
-            </form>
-            <p className="small">{t('git_switch_explanation')}</p>
-            {busy === 'switch' && <LoadingSpinner />}
+                <OLFormSelect
+                  size="sm"
+                  aria-label={t('git_branch')}
+                  value={branch}
+                  onChange={event => setBranch(event.target.value)}
+                >
+                  {[...new Set([info.branch, ...info.branches])].map(name => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </OLFormSelect>
+                <OLButton
+                  size="sm"
+                  type="submit"
+                  variant="secondary"
+                  disabled={!!busy || branch === info.branch}
+                >
+                  {t('git_switch_branch')}
+                </OLButton>
+              </form>
+              <span className="git-muted">{t('git_switch_explanation')}</span>
+              {busy === 'switch' && <LoadingSpinner />}
+            </div>
           </>
         )}
         {error && <GitErrorMessage error={error} />}
@@ -248,7 +295,7 @@ export default function GitSettingsModal({
       <OLModalFooter>
         {info?.linked && (
           <OLButton
-            variant={confirmUnlink ? 'danger' : 'secondary'}
+            variant={confirmUnlink ? 'danger' : 'danger-ghost'}
             className="me-auto"
             disabled={!!busy}
             onClick={() =>
@@ -264,8 +311,18 @@ export default function GitSettingsModal({
           </OLButton>
         )}
         <OLButton variant="secondary" onClick={onHide}>
-          {t('close')}
+          {setup ? t('cancel') : t('close')}
         </OLButton>
+        {setup && (
+          <OLButton
+            type="submit"
+            form="git-setup-form"
+            variant="primary"
+            disabled={!!busy || info.gitMissing}
+          >
+            {t('set_up_git')}
+          </OLButton>
+        )}
       </OLModalFooter>
     </OLModal>
   )

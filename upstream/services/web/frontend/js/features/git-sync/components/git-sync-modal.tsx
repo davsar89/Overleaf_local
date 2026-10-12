@@ -11,9 +11,11 @@ import OLButton from '@/shared/components/ol/ol-button'
 import OLFormControl from '@/shared/components/ol/ol-form-control'
 import OLFormLabel from '@/shared/components/ol/ol-form-label'
 import LoadingSpinner from '@/shared/components/loading-spinner'
+import MaterialIcon from '@/shared/components/material-icon'
+import Notification from '@/shared/components/notification'
 import { getJSON } from '@/infrastructure/fetch-json'
 import { useProjectContext } from '@/shared/context/project-context'
-import { GitError, GitErrorMessage, runGitJob } from './git-shared'
+import { GitError, GitErrorMessage, GitRoute, runGitJob } from './git-shared'
 
 export type GitChange = { status: 'A' | 'M' | 'D'; path: string }
 export type GitInfo = {
@@ -73,11 +75,12 @@ export default function GitSyncModal({
   useEffect(() => {
     if (show) load()
   }, [show, load])
-  // Enter syncs: the Sync button has the focus once the summary is there
+  // Enter syncs: the Sync button has the focus once the summary is there, then Close once done
   const submit = useRef<HTMLButtonElement>(null)
+  const done = result && !result.conflict
   useEffect(() => {
-    if (info && !info.problem) submit.current?.focus()
-  }, [info])
+    if (done || (info && !info.problem)) submit.current?.focus()
+  }, [info, done])
 
   const run = async (url: string, body: Record<string, unknown>) => {
     setPhase('start')
@@ -102,7 +105,6 @@ export default function GitSyncModal({
     load()
   }
 
-  const done = result && !result.conflict
   const summary =
     result &&
     [
@@ -129,15 +131,17 @@ export default function GitSyncModal({
         <OLModalBody>
           {!info && !error && <LoadingSpinner />}
           {info && (
-            <p>
-              {info.remote
-                ? t('git_sync_to_remote', {
-                    branch: info.branch,
-                    remote: info.remote,
-                    url: info.remotes.find(r => r.name === info.remote)?.url,
-                  })
-                : t('git_sync_no_remote', { branch: info.branch })}
-            </p>
+            <>
+              <GitRoute
+                branch={info.branch}
+                remote={info.remotes.find(r => r.name === info.remote)}
+              />
+              <p className="git-muted">
+                {info.remote
+                  ? t('git_sync_to_remote')
+                  : t('git_sync_no_remote')}
+              </p>
+            </>
           )}
           {info?.problem && (
             <>
@@ -156,16 +160,26 @@ export default function GitSyncModal({
           {info && !info.problem && !result && (
             <>
               {info.changes.length === 0 ? (
-                <p>{t('git_no_changes')}</p>
+                <p className="d-flex align-items-center gap-2">
+                  <MaterialIcon type="check_circle" className="git-status-A" />
+                  {t('git_no_changes')}
+                </p>
               ) : (
-                <ul>
+                <ul className="git-changes">
                   {info.changes.slice(0, SHOWN).map(change => (
                     <li key={change.path}>
-                      <span>{change.status}</span> {change.path}
+                      <span
+                        className={`git-status git-status-${change.status}`}
+                      >
+                        {change.status}
+                      </span>
+                      <span className="text-truncate" title={change.path}>
+                        {change.path}
+                      </span>
                     </li>
                   ))}
                   {info.changes.length > SHOWN && (
-                    <li>
+                    <li className="git-muted">
                       {t('git_n_more', { count: info.changes.length - SHOWN })}
                     </li>
                   )}
@@ -186,33 +200,47 @@ export default function GitSyncModal({
             </>
           )}
           {phase && (
-            <p aria-live="polite">
-              <LoadingSpinner /> {t(`git_phase_${phase}`)}
-            </p>
+            <div aria-live="polite">
+              <LoadingSpinner loadingText={t(`git_phase_${phase}`)} />
+            </div>
           )}
           {done && (
-            <p aria-live="polite">{summary || t('git_result_nothing')}</p>
+            <div aria-live="polite">
+              <Notification
+                type="success"
+                content={summary || t('git_result_nothing')}
+              />
+            </div>
           )}
           {result?.conflict && (
             <div aria-live="polite">
-              <p>{t('git_conflict_explanation')}</p>
-              <ul>
-                {result.conflict.map(file => (
-                  <li key={file}>{file}</li>
-                ))}
-              </ul>
-              <OLButton
-                variant="primary"
-                onClick={() => sync({ resolve: 'mine' })}
-              >
-                {t('git_keep_mine')}
-              </OLButton>{' '}
-              <OLButton
-                variant="secondary"
-                onClick={() => sync({ resolve: 'theirs' })}
-              >
-                {t('git_use_theirs')}
-              </OLButton>
+              <Notification
+                type="warning"
+                content={
+                  <>
+                    <p>{t('git_conflict_explanation')}</p>
+                    <ul className="git-changes">
+                      {result.conflict.map(file => (
+                        <li key={file}>{file}</li>
+                      ))}
+                    </ul>
+                  </>
+                }
+              />
+              <div className="d-flex gap-2">
+                <OLButton
+                  variant="primary"
+                  onClick={() => sync({ resolve: 'mine' })}
+                >
+                  {t('git_keep_mine')}
+                </OLButton>
+                <OLButton
+                  variant="secondary"
+                  onClick={() => sync({ resolve: 'theirs' })}
+                >
+                  {t('git_use_theirs')}
+                </OLButton>
+              </div>
             </div>
           )}
           {error && (
@@ -230,20 +258,27 @@ export default function GitSyncModal({
           )}
         </OLModalBody>
         <OLModalFooter>
-          <OLButton variant="secondary" onClick={onHide}>
-            {done ? t('close') : t('cancel')}
-          </OLButton>
-          {!done && (
-            <OLButton
-              ref={submit}
-              type="submit"
-              variant="primary"
-              disabled={
-                !info || !!info.problem || !!phase || !!result?.conflict
-              }
-            >
-              {t('sync')}
+          {done ? (
+            <OLButton ref={submit} variant="primary" onClick={onHide}>
+              {t('close')}
             </OLButton>
+          ) : (
+            <>
+              <OLButton variant="secondary" onClick={onHide}>
+                {t('cancel')}
+              </OLButton>
+              <OLButton
+                ref={submit}
+                type="submit"
+                variant="primary"
+                disabled={
+                  !info || !!info.problem || !!phase || !!result?.conflict
+                }
+                leadingIcon="sync"
+              >
+                {t('sync')}
+              </OLButton>
+            </>
           )}
         </OLModalFooter>
       </form>

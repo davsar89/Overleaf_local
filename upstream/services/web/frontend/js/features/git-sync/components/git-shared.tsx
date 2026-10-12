@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import Notification from '@/shared/components/notification'
+import MaterialIcon from '@/shared/components/material-icon'
 import { FetchError, getJSON, postJSON } from '@/infrastructure/fetch-json'
 
 // Desktop: talking to GitSyncController. An error is a locale key (git_error_<reason>) and git's
@@ -42,6 +43,37 @@ export const postGit = (url: string, body: Record<string, unknown> = {}) =>
   postJSON(url, { body }).catch(error => {
     throw asGitError(error)
   })
+
+/** a card: branch → remote and its URL (cut to one line, whole on hover); `extra` follows */
+export function GitRoute({
+  branch,
+  remote,
+  extra,
+}: {
+  branch: string
+  remote?: { name: string; url: string } | null
+  extra?: string
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className="git-card">
+      <MaterialIcon type="call_split" />
+      <strong>{branch || t('git_error_detached_head')}</strong>
+      <MaterialIcon type="arrow_forward" />
+      {remote ? (
+        <>
+          <strong>{remote.name}</strong>
+          <span className="git-path" title={remote.url}>
+            {remote.url}
+          </span>
+        </>
+      ) : (
+        <span className="git-muted">{t('git_no_remote')}</span>
+      )}
+      {extra && <span className="git-muted ms-auto text-nowrap">{extra}</span>}
+    </div>
+  )
+}
 
 export function GitErrorMessage({ error }: { error: GitError }) {
   const { t } = useTranslation()
