@@ -54,6 +54,8 @@ async function job(url,body){
 const ok=async(url,body)=>{const {result,error}=await job(url,body);assert(!error,`${url}: ${JSON.stringify(error)}`);return result}
 const sync=(project,body={})=>job(`/project/${project}/git/sync`,body)
 const info=async project=>(await request(`/project/${project}/git?summary=1`)).json()
+// the background check: commits the project doesn't have yet
+const incoming=async project=>(await request(`/project/${project}/git/incoming`)).json()
 
 // the project's files, docs' text and ids (Mongo), edits through the document updater
 const paths=async project=>(await (await request(`/project/${project}/entities`)).json()).entities.map(e=>e.path.slice(1)).sort()
@@ -103,9 +105,10 @@ try{
 
   // ---- a collaborator's commit comes in ----
   sh(r1.clone,'pull','-q');write(r1.clone,{'sec/intro.tex':'Intro, rewritten by a collaborator.\r\n','sec/new.tex':'New section.\n'});sh(r1.clone,'add','-A');sh(r1.clone,'commit','-qm','Collaborator');sh(r1.clone,'push','-q')
-  done=await ok(`/project/${p}/git/sync`);assert.equal(done.pulled,1)
+  const news=await incoming(p);assert.equal(news.count,1,JSON.stringify(news));assert.deepEqual([news.commits[0].subject,news.commits[0].author,news.remote],['Collaborator','Collaborator','origin'])
+  done=await ok(`/project/${p}/git/sync`);assert.equal(done.pulled,1);assert.equal((await incoming(p)).count,0)
   assert.equal(await docText(p,'sec/intro.tex'),'Intro, rewritten by a collaborator.\n');assert((await paths(p)).includes('sec/new.tex'))
-  pass('Sync brings a collaborator\'s commit into the project')
+  pass('the background check finds a collaborator\'s commit (subject, author); Sync brings it into the project, then nothing is new')
 
   // ---- a link committed elsewhere ----
   fs.writeFileSync(path.join(work,'target'),'main.tex')
@@ -162,9 +165,9 @@ try{
   assert.equal(inFolder('paper/refs.bib'),'@book{y}\n');assert.equal(show(r2.bare,'main:paper/refs.bib'),'@book{y}');assert.equal(inFolder('code/run.py'),'print(1)\n')
   fs.appendFileSync(path.join(folder,'paper/main.tex'),'% edited outside\n')
   failed=await sync(q);assert.equal(failed.error?.key,'git_error_uncommitted_changes');assert.match(failed.error.detail,/paper\/main\.tex/)
-  sh(folder,'commit','-qam','Outside');done=await ok(`/project/${q}/git/sync`)
+  sh(folder,'commit','-qam','Outside');assert.equal((await incoming(q)).commits[0]?.subject,'Outside');done=await ok(`/project/${q}/git/sync`)
   assert.match(await docText(q,'main.tex'),/% edited outside/);assert.equal(done.pushed,true)
-  pass('a folder opens linked in place (subfolder paper/); Sync writes and commits there, stops on uncommitted changes, merges outside commits')
+  pass('a folder opens linked in place (subfolder paper/); Sync writes and commits there, stops on uncommitted changes, merges outside commits (which the check finds)')
   // the project's edit and a commit in the folder clash: the project keeps its text until settled
   await setDoc(q,'main.tex',(await docText(q,'main.tex')).replace('Line A.','Line A, the app.'))
   write(folder,{'paper/main.tex':inFolder('paper/main.tex').replace('Line A.','Line A, the folder.')});sh(folder,'commit','-qam','Folder')

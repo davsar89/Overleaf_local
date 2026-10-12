@@ -109,7 +109,7 @@ function GitCloneModal({
               />
             </div>
           )}
-          {error && <GitErrorMessage error={error} />}
+          {error && <GitErrorMessage error={error} url={url.trim()} />}
         </OLModalBody>
         <OLModalFooter>
           <OLButton variant="secondary" onClick={onHide}>

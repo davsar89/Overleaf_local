@@ -745,9 +745,19 @@ async function initialize(webRouter, privateApiRouter, publicApiRouter) {
     GitSyncController.getJob
   )
   webRouter.get(
+    '/git/ssh-keys',
+    AuthenticationController.requireLogin(),
+    GitSyncController.sshKeys
+  )
+  webRouter.get(
     '/project/:Project_id/git',
     AuthorizationMiddleware.ensureUserCanReadProject,
     GitSyncController.getInfo
+  )
+  webRouter.get(
+    '/project/:Project_id/git/incoming',
+    AuthorizationMiddleware.ensureUserCanReadProject,
+    GitSyncController.incoming
   )
   webRouter.post(
     '/project/:Project_id/git/:action',

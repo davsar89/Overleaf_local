@@ -1,6 +1,6 @@
 {
   "name": "local-overleaf-desktop",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Overleaf Community Edition running locally on Windows and Linux",
   "author": "Local Overleaf Desktop contributors",

@@ -172,3 +172,50 @@
     font-size: var(--font-size-05);
   }
 }
+
+// commits a Sync would bring: subject, then author and time
+.git-commits {
+  margin: var(--spacing-02) 0 var(--spacing-03);
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--spacing-04);
+  }
+}
+
+// the toolbar's Sync button: new commits to sync (blue), or the check failed (amber)
+.git-sync-dot {
+  position: absolute;
+  top: var(--spacing-02);
+  right: var(--spacing-01);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--bg-info-01);
+  pointer-events: none;
+}
+
+.git-sync-dot-failed {
+  background-color: var(--bg-warning-01);
+}
+
+// the sign-in help: its steps; a key (or the command making one) to copy
+.git-help {
+  margin-bottom: var(--spacing-03);
+  padding-left: var(--spacing-07);
+
+  li + li {
+    margin-top: var(--spacing-02);
+  }
+}
+
+// one per line, under its step
+.git-help-copy {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-02);
+  margin-top: var(--spacing-01);
+}

@@ -564,13 +564,13 @@ async function syncRemote(repo, branch) {
       : (names[0] ?? null)
 }
 
-// git talking to a remote, with the SSH keys
-const remoteGit = async (repo, remote, args) =>
+// git talking to a remote, with the SSH keys (and `env`)
+const remoteGit = async (repo, remote, args, env = {}) =>
   withSsh(
     repo,
     await text(repo, ['remote', 'get-url', remote]),
     hostsFile(),
-    env => git(repo, args, { env })
+    ssh => git(repo, args, { env: { ...ssh, ...env } })
   )
 
 /**
@@ -1076,6 +1076,49 @@ export async function info(projectId, summary = false) {
     problem,
     changes,
     message: commitMessage(changes),
+  }
+}
+
+/**
+ * The background check while the project is open: the commits it doesn't have yet, in the remote's
+ * branch or in the folder (committed outside the app), newest first. A fetch with nothing new only
+ * compares branch heads; it never changes the project or the folder's files. No sign-in window
+ * (GCM_INTERACTIVE; SSH runs in BatchMode): a failure is reported, and the next Sync asks.
+ */
+export async function incoming(projectId) {
+  const state = await getState(projectId)
+  if (!state) throw new GitError('not_linked')
+  const repo = state.worktree
+  const remote = await syncRemote(repo, state.branch)
+  if (remote) {
+    await remoteGit(repo, remote, ['fetch', '--prune', '--', remote], {
+      GCM_INTERACTIVE: 'never',
+    })
+  }
+  // a ref that isn't there (no commit yet, a branch not pushed yet) is skipped; no synced commit
+  // yet (Set up Git): everything is new
+  const range = [
+    '--ignore-missing',
+    'HEAD',
+    ...(remote ? [`refs/remotes/${remote}/${state.branch}`] : []),
+    ...(state.syncedCommit ? [`^${state.syncedCommit}`] : []),
+  ]
+  const log = await text(repo, [
+    'log',
+    '-n3',
+    '--format=%H%x00%an%x00%cr%x00%s',
+    ...range,
+  ])
+  return {
+    count: Number(await text(repo, ['rev-list', '--count', ...range])),
+    commits: log
+      .split('\n')
+      .filter(Boolean)
+      .map(line => {
+        const [id, author, when, subject] = line.split('\0')
+        return { id, author, when, subject }
+      }),
+    remote,
   }
 }
 

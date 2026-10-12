@@ -69,7 +69,12 @@ folder, merges new commits from the folder and the remote into the project, and 
 Files reach the folder only then. Sync stops on uncommitted changes in the folder, and on
 clashing edits, which **Keep my version** or **Use the remote version** settles (History
 can undo). It never force-pushes or touches files the project doesn't hold (`.gitignore`,
-CI files, other folders of the repository). **Tools > Git settings** changes the remote,
+CI files, other folders of the repository). While a linked project is open, the app fetches
+every 2 minutes (no sign-in windows); when the remote or the folder has commits the
+project lacks, Sync with Git asks on opening and before the next edit (held back until you
+choose **Sync** or **Not now**), and the top bar's Sync button shows a dot. A failed
+sign-in lists your public SSH keys to copy (or how to make one) and where to add them on
+the Git host. **Tools > Git settings** changes the remote,
 tests the connection, switches branch and stops syncing (the folder stays). SSH uses your
 `~/.ssh` setup, then each key there on its own (a passphrase-protected key needs
 ssh-agent); HTTPS uses your Git credential manager. The app stores no passwords or tokens.
@@ -133,7 +138,7 @@ latexmk and latexindent, Ghostscript for EPS figures, poppler-utils, fontconfig,
 ssh for Git sync, and the usual Electron libraries):
 
 ```bash
-sudo apt install ./local-overleaf-desktop_0.1.3_amd64.deb
+sudo apt install ./local-overleaf-desktop_0.1.4_amd64.deb
 ```
 
 Then open **Local Overleaf Desktop** from the applications menu, or run

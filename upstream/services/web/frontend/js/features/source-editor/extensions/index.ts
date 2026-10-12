@@ -60,6 +60,7 @@ import { tooltipsReposition } from './tooltips-reposition'
 import { selectionListener } from '@/features/source-editor/extensions/selection-listener'
 import { contextMenu } from './context-menu'
 import { tabsListener } from './tabs-listener'
+import { gitEditGuard } from '@/features/git-sync/git-edit-guard'
 
 const moduleExtensions: Array<(options: Record<string, any>) => Extension> =
   importOverleafModules('sourceEditorExtensions').map(
@@ -121,6 +122,8 @@ export const createExtensions = (options: Record<string, any>): Extension[] => [
   keymaps,
   goToLinePanel(),
   filterCharacters(),
+  // desktop: asks to sync first when the Git remote has new commits
+  gitEditGuard(),
 
   // NOTE: `autoComplete` needs to be before `keybindings` so that arrow key handling
   // in the autocomplete pop-up takes precedence over Vim/Emacs key bindings

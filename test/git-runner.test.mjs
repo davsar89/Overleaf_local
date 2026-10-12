@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {checkUrl,redact,reason,sshHost,sshKeys} from '../upstream/services/web/app/src/Features/GitSync/GitRunner.mjs'
+import {checkUrl,publicKeys,redact,reason,sshHost,sshKeys} from '../upstream/services/web/app/src/Features/GitSync/GitRunner.mjs'
 
 test('URLs: HTTPS, SSH, git, file; never options, ext:: or a password/token inside', () => {
   for(const url of ['https://github.com/a/b.git','git@git.app.uib.no:group/paper.git','ssh://git@host:2222/x.git','file:///C:/repos/x.git','https://user@gitlab.com/a/b'])checkUrl(url)
@@ -40,11 +40,14 @@ test('SSH keys: private keys by their first line, passphrase-protected ones flag
     return `-----BEGIN OPENSSH PRIVATE KEY-----\n${Buffer.concat([Buffer.from('openssh-key-v1\0'),len,name,Buffer.alloc(40)]).toString('base64')}\n-----END OPENSSH PRIVATE KEY-----\n`}
   const files={id_ed25519:openssh('none'),'work key':openssh('aes256-ctr'),id_ed25519_pub_only:'ssh-ed25519 AAAA x','id_ed25519.pub':'ssh-ed25519 AAAA x',
     legacy:'-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\nAAAA\n',pkcs8:'-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n',
-    github_token:'ghp_notarealtoken0000000000000000000000\n',known_hosts:'host ssh-ed25519 AAAA\n',config:'Host x\n'}
+    github_token:'ghp_notarealtoken0000000000000000000000\n',known_hosts:'host ssh-ed25519 AAAA\n',config:'Host x\n',
+    'work key.pub':'ecdsa-sha2-nistp256 AAAAE2Vj= me@laptop\n','legacy.pub':'not a key\n'}
   for(const [name,content] of Object.entries(files))fs.writeFileSync(path.join(dir,name),content)
   fs.mkdirSync(path.join(dir,'sockets'))
-  return sshKeys(home).then(keys=>{
+  return sshKeys(home).then(async keys=>{
     assert.deepEqual(keys.map(k=>[path.basename(k.path),k.encrypted]),[['id_ed25519',false],['legacy',true],['pkcs8',true],['work key',true]])
+    // the public halves for the sign-in help: only real public key lines; pkcs8 has no .pub
+    assert.deepEqual(await publicKeys(home),[{name:'id_ed25519.pub',key:'ssh-ed25519 AAAA x',encrypted:false},{name:'work key.pub',key:'ecdsa-sha2-nistp256 AAAAE2Vj= me@laptop',encrypted:true}])
     fs.rmSync(home,{recursive:true,force:true})
   })
 })

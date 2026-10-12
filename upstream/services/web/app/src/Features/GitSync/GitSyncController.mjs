@@ -10,10 +10,12 @@ import { expressify } from '@overleaf/promise-utils'
 import { z, parseReq } from '../../infrastructure/Validation.mjs'
 import SessionManager from '../Authentication/SessionManager.mjs'
 import { InvalidZipFileError } from '../Uploads/ArchiveErrors.mjs'
-import { GitError } from './GitRunner.mjs'
+import { GitError, publicKeys } from './GitRunner.mjs'
 import * as GitSyncManager from './GitSyncManager.mjs'
 
 const jobs = new Map()
+// background checks in flight, per project: they fetch, so a job of the project waits for its check
+const checks = new Map()
 
 // an error as the dialogs show it: a locale key and git's own lines
 function describe(error) {
@@ -46,7 +48,9 @@ function startJob(req, res, key, run) {
     done: false,
   }
   jobs.set(job.id, job)
-  run(job, userId)
+  Promise.resolve(checks.get(key))
+    .catch(() => {})
+    .then(() => run(job, userId))
     .then(
       result => (job.result = result),
       error => (job.error = describe(error))
@@ -65,6 +69,30 @@ function getJob(req, res) {
   }
   const { phase, percent, done, result, error } = job
   res.json({ phase, percent, done, result, error })
+}
+
+// the background check: { count, commits, remote }, { busy } during a job, or { error }; requests
+// made while one runs share it
+async function incoming(req, res) {
+  const projectId = req.params.Project_id
+  if (running(projectId)) return res.json({ busy: true })
+  let check = checks.get(projectId)
+  if (!check) {
+    check = GitSyncManager.incoming(projectId).finally(() =>
+      checks.delete(projectId)
+    )
+    checks.set(projectId, check)
+  }
+  try {
+    res.json(await check)
+  } catch (error) {
+    res.json({ error: describe(error) })
+  }
+}
+
+// the sign-in help: the public halves of the user's SSH keys, to copy to a Git host
+async function sshKeys(req, res) {
+  res.json({ keys: await publicKeys() })
 }
 
 const url = z.string().min(1).max(2048)
@@ -210,6 +238,8 @@ export default {
   openLinked,
   getJob,
   getInfo: expressify(getInfo),
+  incoming: expressify(incoming),
+  sshKeys: expressify(sshKeys),
   action: expressify(action),
   showFolder: expressify(showFolder),
 }

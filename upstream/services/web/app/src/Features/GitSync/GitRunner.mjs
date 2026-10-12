@@ -196,6 +196,21 @@ export async function sshKeys(home = os.homedir()) {
   return keys
 }
 
+/** The keys' public halves (`<key>.pub`, when it holds one): what a Git host is given. */
+export async function publicKeys(home = os.homedir()) {
+  const keys = await Promise.all(
+    (await sshKeys(home)).map(async ({ path, encrypted }) => ({
+      name: `${Path.basename(path)}.pub`,
+      key: (await fs.readFile(`${path}.pub`, 'utf8').catch(() => '')).trim(),
+      encrypted,
+    }))
+  )
+  // "type AAAA… [comment]" only (an OpenSSH key blob starts with AAAA): nothing else reaches the page
+  return keys.filter(({ key }) =>
+    /^[\w@.-]+ AAAA[A-Za-z0-9+/]*=*( [^\n]*)?$/.test(key)
+  )
+}
+
 const SSH_OPTIONS =
   '-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4'
 // git runs GIT_SSH_COMMAND through sh, also on Windows

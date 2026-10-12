@@ -236,6 +236,9 @@ export default function GitSettingsModal({
                         </>
                       )}
                     </div>
+                    {tested?.write === false && (
+                      <span className="git-muted">{t('git_help_write')}</span>
+                    )}
                     {tested?.detail && (
                       <pre className="git-muted mb-0">{tested.detail}</pre>
                     )}
@@ -360,7 +363,7 @@ export default function GitSettingsModal({
             </div>
           </>
         )}
-        {error && <GitErrorMessage error={error} />}
+        {error && <GitErrorMessage error={error} url={remote?.url} />}
       </OLModalBody>
       <OLModalFooter>
         {info?.linked && (

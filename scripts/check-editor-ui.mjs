@@ -12,7 +12,8 @@
 // - New project > Existing folder imports a folder without .git and build files;
 // - the file tree starts in Auto order (main document first) and its sort menu switches to Name;
 // - Git: New project > Git repository clones and opens; Tools > Sync with Git shows the edit and
-//   Enter pushes it; Git settings tests the remote; File > Back to your projects leaves the editor;
+//   Enter pushes it; Git settings tests the remote; a collaborator's commits make Sync with Git ask
+//   on opening and before the next edit; File > Back to your projects leaves the editor;
 //   Existing folder on a Git folder opens it linked (screenshots of each: verification/ui-*.png);
 // - Insert figure > Upload from computer saves 50% growth.png as 50_ growth.png.
 // Start the dev server first (node scripts/start.mjs --dev), then run:
@@ -337,8 +338,9 @@ async function checkFileTreeSort(){
 
 // Git, through the UI: New project > Git repository clones a repository (file://) and opens it; an
 // edit shows in Tools > Sync with Git, whose Sync button has the focus (Enter syncs) and pushes it;
-// Git settings tests the remote; the toolbar has a Sync button; File has Show project folder and Back
-// to your projects; New project > Existing folder on a Git folder offers Open linked.
+// Git settings tests the remote; new commits on the remote ask to sync; the toolbar has a Sync
+// button; File has Show project folder and Back to your projects; New project > Existing folder on
+// a Git folder offers Open linked.
 async function checkGit(){
   // the check's own folders: a new one each run (the previous run's project is still linked to its
   // folder); older ones go once Windows lets go of them (the last window, a virus scan)
@@ -393,6 +395,38 @@ async function checkGit(){
   await shot('git-settings-edit','#git-settings-modal .modal-content')
   key('Escape')
   pass('Tools → Git settings tests the remote; Edit shows its URL in an input')
+
+  // a collaborator's commits: on opening, Sync with Git asks at once; after Not now edits go
+  // through; a newer commit holds the next edit back and asks again; Sync then brings both
+  const collaborator=path.join(dir,'collaborator');git(dir,'clone','-q',bare,collaborator)
+  const push=(text,message)=>{fs.writeFileSync(path.join(collaborator,'notes.tex'),text);git(collaborator,'add','-A');git(collaborator,'commit','-qm',message);git(collaborator,'push','-q','origin','HEAD:main')}
+  const asking=count=>`document.querySelector('#git-sync-modal')?.textContent.includes('${count} new commit')&&document.activeElement?.matches('#git-sync-modal button[type=submit]')`
+  const edit=async text=>{const at=await textPoint('.cm-content *','A plain check line');mouse(at.x,at.y);key('End');win.webContents.insertText(text)}
+  push('Notes.\n','Add notes')
+  await win.loadURL(`${base}/project/${cloned}`)
+  await until('Sync with Git asking on opening',asking(1),60000)
+  await shot('git-incoming','#git-sync-modal .modal-content')
+  await clickText('#git-sync-modal button','Not now')
+  await until('the dialog closed',`!document.querySelector('#git-sync-modal')`,10000)
+  await edit(' Kept.')
+  await until('the edit on the server',`fetch('/project/${cloned}/git?summary=1').then(r=>r.json()).then(i=>i.changes.length===1)`,30000)
+  push('Notes, more.\n','More notes')
+  // closing Sync with Git checks again
+  await clickText('.ide-redesign-toolbar-menu-bar button','Tools');await clickText('.dropdown-menu.show .dropdown-item','Sync with Git')
+  await clickText('#git-sync-modal button','Not now',10000)
+  await until('the toolbar showing the new commits',`document.querySelector('.ide-redesign-toolbar-actions button[aria-label="Sync with Git: 2 new commits"]')&&!document.querySelector('#git-sync-modal')`,60000)
+  await shot('git-toolbar-dot','.ide-redesign-toolbar-actions')
+  await edit('x')
+  await until('Sync with Git asking before the edit',asking(2),10000)
+  assert.equal(await js(`document.querySelector('.cm-content').textContent.includes('Kept.x')`),false,'the held-back edit is in the editor')
+  enter()
+  await until('the sync result',`/pulled 2 commits/.test(document.querySelector('#git-sync-modal')?.textContent)`,60000)
+  const synced=git(bare,'show','main:main.tex')
+  assert.match(synced,/Kept\./);assert.doesNotMatch(synced,/Kept\.x/);assert.equal(git(bare,'show','main:notes.tex'),'Notes, more.')
+  await clickText('#git-sync-modal button','Close')
+  await until('nothing new after Sync',`!!document.querySelector('.ide-redesign-toolbar-actions button[aria-label="Sync with Git"]')`,60000)
+  pass('new commits on the remote: Sync with Git asks on opening and before the next edit (held back), Not now lets edits through, Sync brings them')
+
   await clickText('.ide-redesign-toolbar-menu-bar button','File')
   await until('Show project folder in File',`[...document.querySelectorAll('.dropdown-menu.show .dropdown-item')].some(e=>e.textContent.includes('Show project folder'))`,5000)
   await shot('menu-file','.dropdown-menu.show')

@@ -31,6 +31,12 @@ export type GitInfo = {
   changes: GitChange[]
   message: string
 }
+// commits the project doesn't have yet (the background check), the newest first
+export type Incoming = {
+  count: number
+  commits: { id: string; author: string; when: string; subject: string }[]
+  remote: string | null
+}
 type SyncResult = {
   changes: GitChange[]
   pulled: number
@@ -44,14 +50,17 @@ const SHOWN = 15 // changed files listed; the rest are counted
 /**
  * Desktop: Sync with Git. A summary first (branch, remote, the project's changes, a commit message
  * filled in from them; Enter syncs), then the phases, then the result: what was committed, pulled
- * and pushed, or the conflicting files with a choice of side.
+ * and pushed, or the conflicting files with a choice of side. `incoming`: the commits a Sync
+ * would bring, before it runs.
  */
 export default function GitSyncModal({
   show,
   onHide,
+  incoming,
 }: {
   show: boolean
   onHide: () => void
+  incoming?: Incoming
 }) {
   const { t } = useTranslation()
   const { projectId } = useProjectContext()
@@ -105,6 +114,7 @@ export default function GitSyncModal({
     load()
   }
 
+  const remote = info?.remotes.find(r => r.name === info.remote)
   const summary =
     result &&
     [
@@ -132,11 +142,9 @@ export default function GitSyncModal({
           {!info && !error && <LoadingSpinner />}
           {info && (
             <>
-              <GitRoute
-                branch={info.branch}
-                remote={info.remotes.find(r => r.name === info.remote)}
-              />
-              {!done && (
+              <GitRoute branch={info.branch} remote={remote} />
+              {/* the notice of incoming commits says it instead */}
+              {!done && !incoming && (
                 <p className="git-muted">
                   {info.remote
                     ? t('git_sync_to_remote')
@@ -144,6 +152,30 @@ export default function GitSyncModal({
                 </p>
               )}
             </>
+          )}
+          {incoming && !result && (
+            <Notification
+              type="info"
+              className="mb-3"
+              title={t('git_incoming', { count: incoming.count })}
+              content={
+                <>
+                  <ul className="git-commits">
+                    {incoming.commits.map(commit => (
+                      <li key={commit.id}>
+                        <span className="text-truncate" title={commit.subject}>
+                          {commit.subject}
+                        </span>
+                        <span className="git-muted text-nowrap">
+                          {commit.author}, {commit.when}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {t('git_incoming_explanation')}
+                </>
+              }
+            />
           )}
           {info?.problem && (
             <>
@@ -194,6 +226,7 @@ export default function GitSyncModal({
                   </OLFormLabel>
                   <OLFormControl
                     id="git-commit-message"
+                    className="mb-3"
                     value={message}
                     onChange={event => setMessage(event.target.value)}
                   />
@@ -248,7 +281,7 @@ export default function GitSyncModal({
           )}
           {error && (
             <>
-              <GitErrorMessage error={error} />
+              <GitErrorMessage error={error} url={remote?.url} />
               {error.key === 'git_error_unrelated_histories' && (
                 <OLButton
                   variant="secondary"
@@ -268,7 +301,7 @@ export default function GitSyncModal({
           ) : (
             <>
               <OLButton variant="secondary" onClick={onHide}>
-                {t('cancel')}
+                {incoming ? t('not_now') : t('cancel')}
               </OLButton>
               <OLButton
                 ref={submit}
