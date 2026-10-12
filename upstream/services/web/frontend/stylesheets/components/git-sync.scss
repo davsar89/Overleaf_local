@@ -22,7 +22,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--bs-font-monospace);
   font-size: var(--font-size-02);
   color: var(--content-secondary-themed);
 }
@@ -74,23 +73,54 @@
   color: var(--content-danger-themed);
 }
 
-// Git settings: a label, then its content
-.git-settings-row {
-  display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr);
-  gap: var(--spacing-02) var(--spacing-05);
+// Git settings: a row per setting, like the editor's settings: its icon, name and value, then its
+// actions
+.git-setting {
+  display: flex;
   align-items: center;
+  gap: var(--spacing-05);
   padding: var(--spacing-05) 0;
 
   & + & {
     border-top: 1px solid var(--border-divider-themed);
   }
 
-  > :first-child {
-    font-weight: 600;
+  > .material-symbols {
+    align-self: flex-start;
+    color: var(--content-secondary-themed);
   }
+}
 
-  > :nth-child(n + 3) {
-    grid-column: 2;
-  }
+.git-setting-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-01);
+  min-width: 0;
+}
+
+.git-setting-title {
+  font-weight: 600;
+}
+
+.git-setting-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--spacing-03);
+}
+
+// the connection test and what it found
+.git-tested {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-02) var(--spacing-05);
+  font-size: var(--font-size-02);
+}
+
+.git-tested > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-02);
 }

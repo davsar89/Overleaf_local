@@ -133,7 +133,7 @@ latexmk and latexindent, Ghostscript for EPS figures, poppler-utils, fontconfig,
 ssh for Git sync, and the usual Electron libraries):
 
 ```bash
-sudo apt install ./local-overleaf-desktop_0.1.2_amd64.deb
+sudo apt install ./local-overleaf-desktop_0.1.3_amd64.deb
 ```
 
 Then open **Local Overleaf Desktop** from the applications menu, or run

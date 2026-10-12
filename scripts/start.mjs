@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawn, fork, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import {command,prepareShutdown} from '../upstream/libraries/desktop-runtime/lifecycle.mjs'
-import {killProcessTree} from '../upstream/libraries/desktop-runtime/process.mjs'
+import {killProcessTree,firstFreePort} from '../upstream/libraries/desktop-runtime/process.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const config = JSON.parse(fs.readFileSync(path.join(root,'config/runtime.json'))), runtime = {...config,...config[process.platform]}
@@ -15,7 +15,11 @@ const upstream = path.join(root,'upstream')
 const dev = process.argv.includes('--dev'), win = process.platform==='win32'
 // Linux keeps the workspace in XDG's data folder (~/.local/share), like desktop.cjs.
 const profile = path.resolve(process.env.OVERLEAF_DESKTOP_PROFILE || (dev ? path.join(root,'.dev-profile') : win ? path.join(process.env.LOCALAPPDATA,'LocalOverleafDesktop') : path.join(process.env.XDG_DATA_HOME || path.join(process.env.HOME,'.local/share'),'LocalOverleafDesktop')))
-const host = runtime.host, port = Number(process.env.OVERLEAF_DESKTOP_PORT || runtime.port)
+const host = runtime.host
+// The window's address: port 8784, or the next free one when another program holds it (a second
+// copy of this app stops at the fixed internal ports below instead). The same programs give the
+// same port, so what the browser keeps per address (UI choices) stays. An explicit port is kept.
+const port = Number(process.env.OVERLEAF_DESKTOP_PORT) || await firstFreePort('127.0.0.1',runtime.port)
 const url = `http://localhost:${port}`
 const binary = key => path.join(root,'runtime',runtime[key])
 const dirs = ['mongo','redis','logs','nginx/logs','nginx/temp','data/compiles','data/output','data/cache','data/user_files','data/template_files','data/history/overleaf-project-blobs','data/history/overleaf-global-blobs','data/history/overleaf-chunks','data/history/overleaf-zips','tmp/uploads','tmp/dumpFolder','tmp/projectHistories']
@@ -80,7 +84,7 @@ async function waitPort(address,port,timeout=60000) {
   throw new Error(`Service did not listen at ${address}:${port}. See ${logdir}`)
 }
 async function requireFree(address,port) {
-  await new Promise((resolve,reject)=>{const s=net.createServer();s.once('error',()=>reject(new Error(`Port ${address}:${port} is occupied; close the other instance first.`)));s.listen(port,address,()=>s.close(resolve))})
+  await firstFreePort(address,port,1).catch(()=>{throw new Error(`Port ${address}:${port} is in use: by another program, or this app is already running.`)})
 }
 function launch(name,exe,args,extra={}) {
   if(cancelStartup&&!startupFinished)throw new Error('Startup cancelled')

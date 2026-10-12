@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
 import {command,prepareShutdown,drainRequests} from '../upstream/libraries/desktop-runtime/lifecycle.mjs'
+import {firstFreePort} from '../upstream/libraries/desktop-runtime/process.mjs'
+import net from 'node:net'
 
 test('IPC waits for the matching acknowledgement and rejects lost services',async()=>{
   const child=new EventEmitter();child.connected=true
@@ -58,4 +60,12 @@ test('public requests finish before saving; new writes are blocked and resume re
   resume();middleware({method:'POST'},res,()=>next++);assert.equal(next,3)
   const aborted=prepare();res.writableFinished=false;res.emit('close')
   await assert.rejects(aborted,/interrupted/);resume()
+})
+
+test('the window takes the next free port when another program holds the default one',async()=>{
+  const held=net.createServer();await new Promise(resolve=>held.listen(0,'127.0.0.1',resolve))
+  const port=held.address().port
+  try{assert.ok(await firstFreePort('127.0.0.1',port)>port)}
+  finally{await new Promise(resolve=>held.close(resolve))}
+  assert.equal(await firstFreePort('127.0.0.1',port),port)
 })
