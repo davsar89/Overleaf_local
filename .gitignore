@@ -1,9 +1,11 @@
-downloads/
-runtime/
+# A leading / keeps a rule to the top folder: unanchored, "downloads/" also hid
+# upstream's Features/Downloads (Windows Git matches case-insensitively).
+/downloads/
+/runtime/
 node_modules/
-.dev-profile/
-dist/
-staged/
+/.dev-profile/
+/dist/
+/staged/
 upstream/.yarn/cache/
 upstream/.yarn/unplugged/
 upstream/.yarn/install-state.gz
