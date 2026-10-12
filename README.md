@@ -32,7 +32,7 @@ Test record: [VALIDATION.md](VALIDATION.md).
 ### Ubuntu 22.04 and newer (x64)
 
 ```bash
-sudo apt install ./local-overleaf-desktop_0.1.4_amd64.deb
+sudo apt install ./local-overleaf-desktop_0.1.5_amd64.deb
 ```
 
 Then open **Local Overleaf Desktop** from the applications menu, or run
@@ -109,16 +109,18 @@ rest at fixed versions and check each download.
 |---|---|---|
 | Overleaf CE 6.3.0, with the desktop changes | `upstream/` in this repository | Git |
 | The desktop app, scripts and configuration | this repository | Git |
-| Node, MongoDB, Redis, Nginx, Perl, MiKTeX's installer (Windows) | `config/downloads.json` | version and SHA-256 |
+| Node, MongoDB, Redis, Nginx, Perl (Windows) | `config/downloads.json` | version and SHA-256 |
+| MiKTeX's installer (Windows) | `config/downloads.json`: miktex.org's newest | SHA-256: a new release stops the build until its hash is updated there |
 | Node, MongoDB, Redis and Nginx sources (Ubuntu); Yarn | `scripts/prepare-runtime.sh` | version and SHA-256 |
-| JavaScript packages | the npm registry | `package-lock.json` and `upstream/yarn.lock`, with checksums |
+| JavaScript packages | the npm registry and GitHub; the six Yarn builds from Git sources are kept in `upstream/.yarn/cache` | `package-lock.json` and `upstream/yarn.lock`, with checksums |
 | Electron and the installer builder | npm and electron-builder | `package-lock.json` |
 | TeX packages | MiKTeX's and TeX Live's online repositories | **not fixed**: a build takes the current versions |
 
 ### Windows installer (.exe)
 
 Needs Windows x64, Git, PowerShell 7, Visual Studio C++ Build Tools and Python (for the
-native Node packages).
+native Node packages), about 20 GB free and 30 minutes. Keep the checkout's path short (under
+about 50 characters): the build's deepest files come close to Windows' 260-character limit.
 
 ```powershell
 pwsh -File scripts/prepare-runtime.ps1     # tools, packages and MiKTeX
@@ -139,8 +141,26 @@ bash scripts/check-deb.sh     # installs it in clean Ubuntu 22.04 and 24.04, and
 
 - It builds in an Ubuntu 22.04 container, so the package runs on 22.04 and newer.
 - The container is kept, so a rebuild repeats only what changed; `--clean` starts over.
-- On Ubuntu itself, the same steps are `bash scripts/prepare-runtime.sh`,
-  `npm run build:frontend` and `npm run dist:linux`.
+- On Ubuntu itself, the same steps are `bash scripts/prepare-runtime.sh` (the apt packages
+  it needs are listed at its top), `npm run build:frontend` and `npm run dist:linux`.
+
+### From an installer alone
+
+Each installer holds this repository with its whole history, so it is enough to start
+again from. `<app>` is the install folder: `%LOCALAPPDATA%\Programs\Local Overleaf Desktop`
+on Windows, `/opt/Local Overleaf Desktop` on Ubuntu.
+
+```bash
+git clone "<app>/resources/source/overleaf-desktop.bundle" overleaf-desktop
+cd overleaf-desktop
+git apply --binary "<app>/resources/source/uncommitted.patch"   # when there is one
+```
+
+- On Windows, clone into a short path (such as `C:\src`).
+- `uncommitted.patch` holds the edits the installer was built with but not committed.
+- Without installing, 7-Zip opens the `.exe`: the app is in `$PLUGINSDIR\app-64.7z`.
+- Then build as above. The pinned downloads come from their public sites; the installed
+  app's `resources/server/runtime` has the same Node, MongoDB, Redis, Nginx, Perl and TeX.
 
 How the build fits together, cleaning up, and moving a prepared checkout to another
 computer: [docs/REFERENCE.md](docs/REFERENCE.md#build).
@@ -162,6 +182,8 @@ node scripts/stop.mjs --dev
 ## Checks
 
 Start the development server first (`npm run dev:browser`); `npm test` doesn't need it.
+The checks use `http://localhost:8784`; when the server reports another port, set
+`OVERLEAF_CHECK_URL` to its address.
 
 | Command | Checks |
 |---|---|

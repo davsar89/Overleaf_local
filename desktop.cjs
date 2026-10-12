@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, dialog } = require('electron')
+const { app, BrowserWindow, Menu, shell, dialog, session } = require('electron')
 const { fork } = require('node:child_process')
 const path = require('node:path')
 const fs = require('node:fs')
@@ -11,7 +11,22 @@ const log = message => fs.appendFileSync(path.join(profile,'logs/desktop.log'),n
 let server, window, closingWindow, showProgress, root, quitting = false
 if (!app.requestSingleInstanceLock()) app.quit()
 app.on('second-instance', () => { if (window) { window.show(); window.focus() } })
+// Every window, pop-ups too (PDF in a separate tab): the app's pages stay in the app, other sites
+// open in the browser, and only the app's pages get the clipboard and full screen (the editor's).
+let origin // the app's address, once its services are ready
+const own = url => { try { return new URL(url).origin === origin } catch { return false } }
+const granted = (permission, url) => ['clipboard-read','clipboard-sanitized-write','fullscreen'].includes(permission) && own(url)
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(({url}) => {
+    if (own(url)) return {action:'allow'}
+    if (/^https?:/.test(url)) shell.openExternal(url)
+    return {action:'deny'}
+  })
+  contents.on('will-navigate',(event,url)=>{ if(!own(url)){ event.preventDefault(); if(/^https?:/.test(url)) shell.openExternal(url) } })
+})
 app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => callback(granted(permission, details.requestingUrl)))
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) => granted(permission, requestingOrigin))
   root = app.isPackaged ? path.join(process.resourcesPath,'server') : __dirname
   const config = require(path.join(root,'config/runtime.json')), runtime = {...config,...config[process.platform]}
   Menu.setApplicationMenu(null)
@@ -54,12 +69,7 @@ app.whenReady().then(() => {
     }
     if (quitting) return
     if (message.type !== 'ready') return
-    window.webContents.setWindowOpenHandler(({url}) => {
-      if (new URL(url).origin === new URL(message.url).origin) return {action:'allow'}
-      if (/^https?:/.test(url)) shell.openExternal(url)
-      return {action:'deny'}
-    })
-    window.webContents.on('will-navigate',(event,url)=>{ if(new URL(url).origin!==new URL(message.url).origin){ event.preventDefault(); if(/^https?:/.test(url)) shell.openExternal(url) } })
+    origin = new URL(message.url).origin
     window.loadURL(message.url)
     Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'Application',submenu:[{label:'Open in Chrome/browser',click:()=>shell.openExternal(message.url)},{label:'Open logs',click:()=>shell.openPath(message.logs)},{type:'separator'},{role:'quit'}]},{label:'Edit',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},{label:'View',submenu:[{role:'reload'},{role:'toggleDevTools'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'}]}]))
   })

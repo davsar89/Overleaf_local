@@ -182,6 +182,22 @@ try{
   assert((await paths(q)).includes('plot.png'));assert.equal(fs.readFileSync(path.join(folder,'paper/plot.png'),'utf8'),'mine')
   fs.rmSync(path.join(folder,'paper/plot.png'));await ok(`/project/${q}/git/sync`);assert.equal(show(r2.bare,'main:paper/plot.png').length>0,true)
   pass('a clash with a commit in the folder leaves the project\'s edit in place until settled; an ignored file in the way stops Sync, nothing lost')
+  // a file stored with other line endings than .gitattributes asks (committed before the rule): git
+  // lists it as changed for good, once it compares the bytes (a newer mtime); Sync commits it as asked
+  write(folder,{'paper/notes.tex':'Notes.\r\n'});sh(folder,'add','paper/notes.tex');sh(folder,'commit','-qm','Notes, CRLF')
+  write(folder,{'.gitattributes':'*.tex text eol=lf\n'});sh(folder,'add','.gitattributes');sh(folder,'commit','-qm','Attributes')
+  const later=new Date(Date.now()+5000);fs.utimesSync(path.join(folder,'paper/notes.tex'),later,later)
+  assert.equal(sh(folder,'status','--porcelain','-uno'),'M paper/notes.tex') // trimmed: " M"
+  // a mode change (Linux: chmod +x) has the committed bytes too, but is a change: Sync stops
+  if(process.platform!=='win32'){
+    fs.chmodSync(path.join(folder,'paper/main.tex'),0o755)
+    failed=await sync(q);assert.equal(failed.error?.key,'git_error_uncommitted_changes');assert.equal(failed.error.detail,'paper/main.tex')
+    fs.chmodSync(path.join(folder,'paper/main.tex'),0o644)
+  }
+  await ok(`/project/${q}/git/sync`)
+  assert.equal(sh(folder,'status','--porcelain','-uno'),'');assert.equal(sh(folder,'log','-1','--format=%s'),'Normalize line endings (.gitattributes)')
+  assert.equal(spawnSync('git',['show','main:paper/notes.tex'],{cwd:r2.bare,encoding:'latin1'}).stdout,'Notes.\n');assert((await paths(q)).includes('notes.tex'))
+  pass('a file stored with other line endings than .gitattributes asks: Sync commits it as asked, then goes on')
 
   // ---- no remote, then a remote with its own history, then switching branch ----
   const {projectId:blank}=await ok('/project/new/git-clone',{url:remote('blank').url})

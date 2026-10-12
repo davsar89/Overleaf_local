@@ -6,7 +6,15 @@ node_modules/
 /.dev-profile/
 /dist/
 /staged/
-upstream/.yarn/cache/
+# Yarn's offline cache, except the packages it builds from Git sources: building them fails on
+# Windows (a Unix build script; a checksum that comes out different), so their archives are kept
+upstream/.yarn/cache/*
+!upstream/.yarn/cache/@replit-codemirror-emacs-https-*.zip
+!upstream/.yarn/cache/@replit-codemirror-indentation-markers-https-*.zip
+!upstream/.yarn/cache/@replit-codemirror-vim-https-*.zip
+!upstream/.yarn/cache/diff-match-patch-https-*.zip
+!upstream/.yarn/cache/fast-crc32c-https-*.zip
+!upstream/.yarn/cache/socket.io-https-*.zip
 upstream/.yarn/unplugged/
 upstream/.yarn/install-state.gz
 upstream/.pnp.cjs

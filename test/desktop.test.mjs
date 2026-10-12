@@ -5,6 +5,22 @@ import path from 'node:path'
 import vm from 'node:vm'
 import {EventEmitter} from 'node:events'
 
+// desktop.cjs with a fake Electron, and `server` as the launcher it forks
+function load(electron, server){
+  vm.runInNewContext(fs.readFileSync(new URL('../desktop.cjs',import.meta.url),'utf8'), {
+    __dirname:process.cwd(), process:{env:{},argv:[]}, URL,
+    require(name){
+      if(name==='electron')return electron
+      if(name==='node:child_process')return {fork:()=>server}
+      if(name==='node:path')return path
+      if(name==='node:fs')return {mkdirSync(){},appendFileSync(){}}
+      if(name.endsWith('runtime.json'))return {node:'node.exe'}
+      throw new Error(name)
+    }
+  })
+}
+const session = {defaultSession:{setPermissionRequestHandler(){},setPermissionCheckHandler(){}}}
+
 test('window close: No keeps editing; Yes waits for saved shutdown', async () => {
   const app = new EventEmitter(), server = new EventEmitter()
   let window, closingWindow, answer = 1, prompts = 0, shutdowns = 0, closed = false, failures=0
@@ -30,24 +46,14 @@ test('window close: No keeps editing; Yes waits for saved shutdown', async () =>
     destroy(){this.destroyed=true}
     loadURL(){}
     loadFile(file,options){screens.push({file,state:JSON.parse(options.hash)});return Promise.resolve()}
-  }, Menu:{setApplicationMenu(){}}, dialog:{showMessageBoxSync(parent, options){
+  }, Menu:{setApplicationMenu(){}}, session, shell:{}, dialog:{showMessageBoxSync(parent, options){
     assert.equal(parent,window)
     assert.deepEqual([...options.buttons],['Yes','No'])
     assert.equal(options.message,'Are you sure you want to quit?')
     assert.equal(options.defaultId,1); assert.equal(options.cancelId,1)
     prompts++; return answer
   }, async showMessageBox(parent,options){assert.equal(parent,window);assert.deepEqual([...options.buttons],['Retry','Keep open']);assert.equal(options.defaultId,1);failures++;return {response:1}}, showErrorBox(){assert.fail('Unexpected startup error')}}}
-  vm.runInNewContext(fs.readFileSync(new URL('../desktop.cjs',import.meta.url),'utf8'), {
-    __dirname:process.cwd(), process:{env:{},argv:[]},
-    require(name){
-      if(name==='electron')return electron
-      if(name==='node:child_process')return {fork:()=>server}
-      if(name==='node:path')return path
-      if(name==='node:fs')return {mkdirSync(){},appendFileSync(){}}
-      if(name.endsWith('runtime.json'))return {node:'node.exe'}
-      throw new Error(name)
-    }
-  })
+  load(electron, server)
   await new Promise(resolve=>setImmediate(resolve))
   assert.equal(screens[0].state.step,1)
   const progress={type:'progress',step:4,title:'Starting the editor',detail:'Preparing services'}
@@ -79,6 +85,36 @@ test('window close: No keeps editing; Yes waits for saved shutdown', async () =>
   assert.equal(shutdowns,2);assert.equal(closed,false)
   server.exitCode=0; server.emit('exit',0)
   assert.equal(closed,true); assert.equal(prompts,2)
+})
+
+test('every window, pop-ups too, keeps other sites in the browser; only the app gets the clipboard', async () => {
+  const app = new EventEmitter(), server = new EventEmitter(), opened = []
+  let request, check
+  app.setPath = () => {}; app.requestSingleInstanceLock = () => true; app.whenReady = () => Promise.resolve(); app.quit = () => {}
+  server.exitCode = null; server.stdout = new EventEmitter(); server.stderr = new EventEmitter()
+  load({app, BrowserWindow:class extends EventEmitter {
+    constructor(){super();this.webContents=new EventEmitter()}
+    loadURL(){}
+    loadFile(){return Promise.resolve()}
+  }, Menu:{setApplicationMenu(){},buildFromTemplate(){}}, shell:{openExternal:url=>opened.push(url)}, dialog:{},
+  session:{defaultSession:{setPermissionRequestHandler:handler=>{request=handler},setPermissionCheckHandler:handler=>{check=handler}}}}, server)
+  await new Promise(resolve=>setImmediate(resolve))
+  server.emit('message',{type:'ready',url:'http://localhost:8785/project'})
+  // a pop-up the app opened (PDF in a separate tab)
+  const popup = new EventEmitter(); popup.setWindowOpenHandler = handler => {popup.open = handler}
+  app.emit('web-contents-created', {}, popup)
+  assert.equal(popup.open({url:'http://localhost:8785/project/1/detacher'}).action, 'allow')
+  assert.equal(popup.open({url:'https://example.org/'}).action, 'deny')
+  const away = {prevented:false, preventDefault(){this.prevented=true}}
+  popup.emit('will-navigate', away, 'https://example.org/login')
+  assert(away.prevented); assert.deepEqual(opened, ['https://example.org/','https://example.org/login'])
+  const granted = (permission, url) => {let answer; request(null, permission, value => {answer = value}, {requestingUrl:url}); return answer}
+  assert.equal(granted('clipboard-sanitized-write','http://localhost:8785/project/1'), true)
+  assert.equal(granted('fullscreen','http://localhost:8785/project/1'), true)
+  assert.equal(granted('media','http://localhost:8785/project/1'), false)
+  assert.equal(granted('clipboard-read','https://example.org/'), false)
+  assert.equal(check(null,'geolocation','http://localhost:8785'), false)
+  assert.equal(check(null,'clipboard-read','http://localhost:8785'), true)
 })
 
 test('startup screen renders real completed stages and treats status as text', () => {

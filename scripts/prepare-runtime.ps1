@@ -5,7 +5,7 @@ New-Item -ItemType Directory -Force -Path downloads,runtime | Out-Null
 foreach ($item in (Get-Content config/downloads.json -Raw | ConvertFrom-Json)) {
     $archive = Join-Path "$root/downloads" $item.file
     if (!(Test-Path -LiteralPath $archive)) { Invoke-WebRequest -Uri $item.url -OutFile $archive }
-    if ((Get-FileHash -LiteralPath $archive).Hash -ne $item.sha256) { throw "Checksum mismatch: $archive" }
+    if ((Get-FileHash -LiteralPath $archive).Hash -ne $item.sha256) { throw "Checksum mismatch: $archive (a new release? check it, then update its sha256 in config/downloads.json)" }
     $destination = Join-Path "$root/runtime" $item.destination
     if (!(Test-Path -LiteralPath $destination)) { Expand-Archive -LiteralPath $archive -DestinationPath $destination }
 }

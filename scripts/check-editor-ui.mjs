@@ -11,6 +11,7 @@
 //   Publication units estimates PU; the window title names no online editor;
 // - New project > Existing folder imports a folder without .git and build files;
 // - the file tree starts in Auto order (main document first) and its sort menu switches to Name;
+// - Set up Git with a remote of its own history: Merge both histories, then Keep my version;
 // - Git: New project > Git repository clones and opens; Tools > Sync with Git shows the edit and
 //   Enter pushes it; Git settings tests the remote; a collaborator's commits make Sync with Git ask
 //   on opening and before the next edit; File > Back to your projects leaves the editor;
@@ -72,6 +73,10 @@ function mouse(x,y,{button='left',clickCount=1,modifiers=[]}={}){
   for(const type of ['mouseDown','mouseUp'])win.webContents.sendInputEvent({type,x,y,button,clickCount,modifiers})
 }
 const key=(keyCode,modifiers=[])=>{for(const type of ['keyDown','keyUp'])win.webContents.sendInputEvent({type,keyCode,modifiers})}
+// Enter as typed: its char event is what submits a form
+const enter=()=>{for(const type of ['keyDown','char','keyUp'])win.webContents.sendInputEvent({type,keyCode:type==='char'?'\r':'Enter'})}
+// git outside the app (the check's own repositories)
+const git=(cwd,...args)=>{const r=spawnSync('git',['-c','user.name=UI check','-c','user.email=ui@example.org','-c','init.defaultBranch=main',...args],{cwd,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim()}
 // Centre of a letter inside `text`, within elements matching `scope`; scrolls it into view first.
 async function textPoint(scope,text){
   const find=`[...document.querySelectorAll(${JSON.stringify(scope)})].flatMap(el=>[...el.childNodes]).find(n=>n.nodeType===3&&n.data.includes(${JSON.stringify(text)}))`
@@ -331,9 +336,29 @@ async function checkFileTreeSort(){
   await clickText('.dropdown-menu.show .dropdown-item','Auto')
   await until('the Auto order again',`${top}==='main.tex,sec'`,5000)
   pass('the sort menu fits the file tree panel and switches to Name (folders first) and back to Auto')
+}
+
+// Tools > Set up Git (in the folder project) with a remote that has a history of its own: Sync offers
+// to merge both histories, the two main.tex clash, and Keep my version settles it (still merging both)
+async function checkMergeHistories(){
+  const dir=fs.mkdtempSync(path.join(output,'merge-histories-')),bare=path.join(dir,'own.git'),other=path.join(dir,'other')
+  git(dir,'init','-q','--bare',bare);git(dir,'clone','-q',bare,other)
+  fs.writeFileSync(path.join(other,'main.tex'),'Their own history.\n');git(other,'add','-A');git(other,'commit','-qm','Theirs');git(other,'push','-q','origin','HEAD:main')
   await clickText('.ide-redesign-toolbar-menu-bar button','Tools');await clickText('.dropdown-menu.show .dropdown-item','Set up Git')
-  await until('Set up Git',`!!document.querySelector('#git-setup-url')`,10000);await shot('git-setup','#git-settings-modal .modal-content')
-  key('Escape')
+  await until('Set up Git',`document.activeElement?.id==='git-setup-url'`,10000);await shot('git-setup','#git-settings-modal .modal-content')
+  win.webContents.insertText(pathToFileURL(bare).href)
+  await until('the URL typed',`document.querySelector('#git-setup-url').value.startsWith('file:')`,5000)
+  await clickText('#git-settings-modal button[type=submit]','Set up Git')
+  await until('the toolbar Sync button',`!document.querySelector('#git-settings-modal')&&!!document.querySelector('button[aria-label^="Sync with Git"]')`,30000)
+  // the remote's commit is new to the project: Sync with Git may already be asking
+  if(!(await js(`!!document.querySelector('#git-sync-modal')`)))await clickText('button[aria-label^="Sync with Git"]','')
+  await clickText('#git-sync-modal button[type=submit]:not([disabled])','Sync',30000)
+  await clickText('#git-sync-modal button','Merge both histories',60000)
+  await clickText('#git-sync-modal button','Keep my version',60000)
+  await until('the sync result',`/pushed to origin\\/main/.test(document.querySelector('#git-sync-modal')?.textContent)`,60000)
+  assert.match(git(bare,'show','main:main.tex'),/\\input\{sec\/a\}/);assert.equal(git(bare,'show','main:sec/a.tex'),'From a folder.')
+  await clickText('#git-sync-modal button','Close')
+  pass('Set up Git with a remote that has its own history: Merge both histories, then Keep my version settles the clash and pushes')
 }
 
 // Git, through the UI: New project > Git repository clones a repository (file://) and opens it; an
@@ -346,7 +371,6 @@ async function checkGit(){
   // folder); older ones go once Windows lets go of them (the last window, a virus scan)
   try{fs.rmSync(path.join(output,'git-ui'),{recursive:true,force:true})}catch{}
   const dir=path.join(output,'git-ui',String(Date.now()));fs.mkdirSync(dir,{recursive:true})
-  const git=(cwd,...args)=>{const r=spawnSync('git',['-c','user.name=UI check','-c','user.email=ui@example.org','-c','init.defaultBranch=main',...args],{cwd,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim()}
   const main='\\documentclass{article}\n\\begin{document}\nA plain check line.\n\\end{document}\n'
   const source=path.join(dir,'source'),bare=path.join(dir,'paper.git')
   fs.mkdirSync(source);fs.writeFileSync(path.join(source,'main.tex'),main);git(source,'init','-q');git(source,'add','-A');git(source,'commit','-qm','Start')
@@ -360,8 +384,6 @@ async function checkGit(){
   await clickText('button','New project');await clickText('.dropdown-item','Git repository')
   await until('the clone dialog',`document.activeElement?.id==='git-clone-url'`,10000)
   await shot('git-clone','#git-clone-modal .modal-content')
-  // Enter as typed: its char event is what submits a form
-  const enter=()=>{for(const type of ['keyDown','char','keyUp'])win.webContents.sendInputEvent({type,keyCode:type==='char'?'\r':'Enter'})}
   win.webContents.insertText(pathToFileURL(bare).href)
   await until('the URL typed',`document.querySelector('#git-clone-url').value.startsWith('file:')`,5000)
   enter()
@@ -493,6 +515,7 @@ app.whenReady().then(async()=>{
     await win.loadURL(base+'/project');console.log('… opened the project list')
     await checkOpenFolder()
     await checkFileTreeSort()
+    await checkMergeHistories()
     await checkGit()
     const b64=prepareProject().toString('base64')
     const created=await js(`(async()=>{

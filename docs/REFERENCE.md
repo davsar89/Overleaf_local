@@ -14,6 +14,7 @@ together, and what each check covers.
 - [Build](#build)
 - [Move to another computer](#move-to-another-computer)
 - [Checks](#checks)
+- [Notes for developers](#notes-for-developers)
 
 ## Starting and quitting
 
@@ -219,6 +220,11 @@ PDF and image tools, scientific classes, graphics and common fonts.
   built, so a rebuild uses this tree rather than guessing a tag.
 - **Pinned downloads.** `config/downloads.json` (Windows) and `scripts/prepare-runtime.sh`
   (Ubuntu) pin each runtime archive by version and SHA-256. A mismatch stops the build.
+  MiKTeX's installer link always serves its newest release: when that changes, check the new
+  file and update its `sha256`.
+- **Yarn packages.** `upstream/yarn.lock` pins each with a checksum. Yarn builds six from Git
+  sources, which fails on Windows (a Unix build script; a checksum that comes out different), so
+  their archives are kept in `upstream/.yarn/cache`; Yarn downloads the others.
 - **TeX.** MiKTeX's and TeX Live's online repositories move on, so a later build gets newer
   TeX packages. The released installers hold the exact TeX they were built with.
   - `scripts/prepare-tex.mjs` provisions portable MiKTeX without registry or PATH changes,
@@ -233,9 +239,15 @@ PDF and image tools, scientific classes, graphics and common fonts.
 - **Staging.** `scripts/stage.mjs` selects what the app needs at run time, leaving out test
   profiles, logs, build caches and repository tokens.
 - **Packaging.** electron-builder makes a per-user NSIS installer (no signing
-  certificate) and the `.deb`. Packaging leaves out native build object files and checks
-  the default install paths against NSIS's length limit. The installed app holds the
-  modified Overleaf source in `resources/server/upstream`, with the third-party notices.
+  certificate) and the `.deb`. Packaging leaves out native build object files, the
+  frontend's source maps and other platforms' native packages. It checks every path against
+  NSIS's 260-character limit in the default install folder of a 20-character user name
+  (Windows' longest). The installed app holds the modified Overleaf source in
+  `resources/server/upstream`, with the third-party notices.
+- **Source in the installers.** Staging also writes `resources/source`: this repository as a
+  Git bundle with its whole history (about 45 MB), and edits not committed as
+  `uncommitted.patch` (untracked files stay out). Both are checked as they're made; the README
+  says how to start again from them.
 - **Ubuntu.** Redis, Nginx and the native Yarn packages are compiled in Ubuntu 22.04,
   so they need only its glibc. The `.deb` is compressed with zstd, which 22.04's dpkg
   reads (packaging takes 1 minute; xz took 16).
@@ -364,3 +376,35 @@ then compiles offline.
 readiness 18.2 s, idle shutdown 1.06 s; a fresh profile's first launch, with the TeX copy
 and font cache, 59 s. See [VALIDATION.md](../VALIDATION.md) for the limits of these
 measurements.
+
+## Notes for developers
+
+- **Formatting.** `upstream/` has no Prettier config, so plain Prettier rewrites its style. From
+  `upstream/services/web`: `node ../../.yarn/unplugged/prettier-*/node_modules/prettier/bin/prettier.cjs
+  --no-config --single-quote --no-semi --arrow-parens avoid --trailing-comma es5 --write <files>`.
+- **Known baselines.** `yarn tsc --noEmit` in `upstream/services/web` reports 14 errors, all
+  upstream's. ESLint runs on frontend files; on backend files it stops at the missing
+  `upstream/tsconfig.backend.json`.
+- **Patched upstream lines.** `scripts/patch-upstream.mjs` runs in every fresh build and stops
+  with "Patch target changed" when an upstream line it wrote was edited since. The development
+  server runs fine meanwhile, so update the patch together with the line.
+- **Git sync rules** (each was broken once, and a check now guards it):
+  - Sync applies the folder's changes to the project only once the project's commit is in the
+    branch; otherwise it would revert the user's edits.
+  - Project files hold the checkout's bytes (CRLF from `.gitattributes`, LFS content):
+    compare by re-hashing (`hash-object --path`), never project hash against blob id.
+  - Paths that become links or submodules leave the project.
+  - A file stored with other line endings than `.gitattributes` asks isn't an uncommitted
+    change: Sync commits it as asked (`check-git.mjs`; `check-deb.sh` runs it on Linux).
+- **UI check.** It saves `.dev-profile/verification/ui-*.png` (each Git dialog, the menus,
+  the sort menu): look at them after UI changes.
+- **The `.deb` build's memory.** On Docker Desktop, Linux's file cache from the build can
+  fill the WSL 2 machine, which doesn't return it to Windows. Before a build,
+  `docker run --rm --privileged ubuntu:24.04 sh -c 'sync; echo 1 > /proc/sys/vm/drop_caches'`
+  frees it; `autoMemoryReclaim=gradual` in `.wslconfig` is the lasting fix.
+- **Checking that a clone rebuilds.** Build from a fresh `git clone`, on Windows in a
+  throwaway profile (new `USERPROFILE`, `HOME`, `APPDATA`, `LOCALAPPDATA` and `TEMP` under a
+  short folder; PATH with only Windows, Git, PowerShell 7 and Python), so no cache from
+  earlier builds helps. About 20 GB and 30 minutes. Then run `npm test` and
+  `check-lifecycle.mjs … workflows 1` on `dist/win-unpacked/resources/server`, and
+  `check-deb.sh` on the `.deb`.

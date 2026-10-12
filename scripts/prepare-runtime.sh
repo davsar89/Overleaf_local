@@ -3,8 +3,9 @@
 # Nginx and TeX Live, installs the Yarn and desktop dependencies, and checks TeX.
 # Redis, Nginx and native Yarn packages are compiled here and need this glibc or newer,
 # so build a .deb on the oldest Ubuntu it should run on (scripts/build-deb.sh uses 22.04).
-# Needs: curl ca-certificates xz-utils perl gpg build-essential python3 libpcre2-dev zlib1g-dev
-# libfontconfig1 (XeTeX links it) ghostscript (EPS figures, for the TeX check)
+# Needs: curl ca-certificates xz-utils perl gpg build-essential python3 git libpcre2-dev zlib1g-dev
+# libfontconfig1 (XeTeX links it) ghostscript (EPS figures, for the TeX check), and zstd for
+# npm run dist:linux
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD

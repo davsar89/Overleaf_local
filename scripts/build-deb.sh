@@ -18,10 +18,12 @@ fi
 docker start $name >/dev/null
 # zstd compresses the .deb (package.json deb.compression): xz took 16 of the build's 22 minutes.
 docker exec $name bash -c 'command -v zstd >/dev/null || { apt-get update -qq && apt-get install -y -qq zstd >/dev/null; }'
-# The checkout's files (tracked or new, not ignored) and the offline Yarn cache, when there is
-# one (a fresh clone has none: Yarn downloads the packages yarn.lock pins)
-{ git ls-files -z -co --exclude-standard; [ ! -d upstream/.yarn/cache ] || find upstream/.yarn/cache -type f -print0; } |
-  tar --null --ignore-failed-read -T - -cf - | docker exec -i $name bash -c 'mkdir -p /build && tar -xf - -C /build'
+# The checkout's files (tracked or new, not ignored) and the offline Yarn cache (a fresh clone has
+# only the six packages kept in Git: Yarn downloads the others yarn.lock pins)
+# and .git, for the source bundle staging ships; its index is rebuilt there (this Git may write a
+# newer format than 22.04's reads)
+{ git ls-files -z -co --exclude-standard; find .git -type f ! -name index ! -name '*.lock' -print0; [ ! -d upstream/.yarn/cache ] || find upstream/.yarn/cache -type f -print0; } |
+  tar --null --ignore-failed-read -T - -cf - | docker exec -i $name bash -c 'mkdir -p /build && rm -rf /build/.git && tar --no-same-owner -xf - -C /build && git -C /build reset -q'
 docker exec -w /build $name bash scripts/prepare-runtime.sh
 docker exec -w /build $name bash -c 'export PATH=/build/runtime/node/node-v24.20.0-linux-x64/bin:$PATH && npm run build:frontend && rm -rf dist && npm run dist:linux'
 deb=$(docker exec $name bash -c 'ls /build/dist/*.deb')

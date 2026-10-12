@@ -69,11 +69,14 @@ export default function GitSyncModal({
   const [phase, setPhase] = useState<string | null>(null)
   const [result, setResult] = useState<SyncResult>()
   const [error, setError] = useState<GitError>()
+  // "Merge both histories" holds for the rest of this Sync: Keep my version … retries that merge
+  const [allowUnrelated, setAllowUnrelated] = useState(false)
 
   const load = useCallback(() => {
     setInfo(undefined)
     setResult(undefined)
     setError(undefined)
+    setAllowUnrelated(false)
     getJSON(`/project/${projectId}/git?summary=1`)
       .then((info: GitInfo) => {
         setInfo(info)
@@ -107,7 +110,11 @@ export default function GitSyncModal({
   }
   const sync = async (options: Record<string, unknown> = {}) =>
     setResult(
-      await run(`/project/${projectId}/git/sync`, { message, ...options })
+      await run(`/project/${projectId}/git/sync`, {
+        message,
+        allowUnrelated,
+        ...options,
+      })
     )
   const follow = async () => {
     await run(`/project/${projectId}/git/follow`, {})
@@ -285,7 +292,10 @@ export default function GitSyncModal({
               {error.key === 'git_error_unrelated_histories' && (
                 <OLButton
                   variant="secondary"
-                  onClick={() => sync({ allowUnrelated: true })}
+                  onClick={() => {
+                    setAllowUnrelated(true)
+                    sync({ allowUnrelated: true })
+                  }}
                 >
                   {t('git_merge_histories')}
                 </OLButton>

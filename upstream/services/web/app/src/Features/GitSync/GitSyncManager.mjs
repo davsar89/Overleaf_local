@@ -44,6 +44,8 @@ const exists = path =>
     () => true,
     () => false
   )
+// a folder with links and junctions resolved, as git reports a repository's (--show-toplevel)
+const realPath = path => fs.realpath(path).catch(() => Path.resolve(path))
 const temp = prefix => fs.mkdtemp(Path.join(Settings.path.dumpFolder, prefix))
 // HEAD's commit, null before the first commit
 const headOf = repo =>
@@ -77,7 +79,7 @@ async function linkedProject(top, prefix) {
     const state = await getState(projectId)
     const overlap =
       state &&
-      Path.resolve(state.worktree) === Path.resolve(top) &&
+      (await realPath(state.worktree)) === (await realPath(top)) &&
       (state.prefix.startsWith(prefix) || prefix.startsWith(state.prefix))
     if (
       overlap &&
@@ -385,7 +387,11 @@ async function folderState(folder) {
   }
 }
 
-// tracked files changed in the folder but not committed (Sync must not overwrite them)
+// The project's tracked files changed in the folder but not committed (Sync must not overwrite
+// them), and apart, `unnormalized`: files git lists only because they're stored with other line
+// endings than .gitattributes asks (a "text" rule added later, a commit made elsewhere). Their
+// bytes are exactly the committed blob; git lists them until they're committed as it asks (its
+// own fix: add --renormalize).
 async function uncommitted(repo, prefix) {
   const { stdout } = await git(repo, [
     'status',
@@ -396,12 +402,41 @@ async function uncommitted(repo, prefix) {
     '--',
     prefix || '.',
   ])
-  // "XY path": not trimmed, X may be a space
-  return stdout
-    .toString('utf8')
-    .split('\0')
-    .filter(Boolean)
+  // "XY path": not trimmed, X may be a space (" M": changed in the folder only)
+  const entries = stdout.toString('utf8').split('\0').filter(Boolean)
+  const modified = entries
+    .filter(entry => entry.startsWith(' M ') && !entry.includes('\n'))
     .map(entry => entry.slice(3))
+  // their blob in the index (HEAD's: nothing staged), for regular files whose mode didn't change
+  // (a mode change, chmod +x, is a change)
+  const blobs = new Map()
+  if (modified.length) {
+    const raw = (
+      await git(repo, ['diff-files', '--raw', '-z', '--', prefix || '.'])
+    ).stdout
+      .toString('utf8')
+      .split('\0')
+    // ":<index mode> <folder mode> <index blob> <0…> M", then the path
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      const [from, to, blob] = raw[i].slice(1).split(' ')
+      if (from === to && from.startsWith('100')) blobs.set(raw[i + 1], blob)
+    }
+  }
+  const files = modified.filter(path => blobs.has(path))
+  const bytes = files.length
+    ? (
+        await text(repo, ['hash-object', '--no-filters', '--stdin-paths'], {
+          input: files.join('\n'),
+        })
+      ).split('\n')
+    : []
+  const unnormalized = files.filter((path, i) => bytes[i] === blobs.get(path))
+  return {
+    changed: entries
+      .map(entry => entry.slice(3))
+      .filter(path => !unnormalized.includes(path)),
+    unnormalized,
+  }
 }
 
 async function remotes(repo) {
@@ -457,7 +492,7 @@ export async function folderInfo(folder) {
   return {
     ...state,
     remotes: await remotes(state.top),
-    uncommitted: (await uncommitted(state.top, state.prefix)).length,
+    uncommitted: (await uncommitted(state.top, state.prefix)).changed.length,
     linkedProjectId: await linkedProject(state.top, state.prefix),
   }
 }
@@ -508,21 +543,25 @@ export async function setUp(projectId, url) {
 // ---- sync ----
 
 // The folder must be the linked repository, on its branch (unless following another one), with no
-// merge or rebase in progress and no uncommitted changes to the project's files.
+// merge or rebase in progress and no uncommitted changes to the project's files (`unnormalized`
+// ones aren't changes: see uncommitted).
 async function checkFolder(state, { anyBranch = false } = {}) {
   if (!(await exists(state.worktree)))
     throw new GitError('folder_missing', state.worktree)
   const folder = await folderState(state.worktree)
-  if (folder.top !== Path.resolve(state.worktree))
+  if ((await realPath(folder.top)) !== (await realPath(state.worktree)))
     throw new GitError('folder_missing', state.worktree)
   if (folder.busy) throw new GitError('operation_in_progress')
   if (!folder.branch) throw new GitError('detached_head')
   if (!anyBranch && folder.branch !== state.branch)
     throw new GitError('branch_changed', folder.branch)
-  const changed = await uncommitted(state.worktree, state.prefix)
+  const { changed, unnormalized } = await uncommitted(
+    state.worktree,
+    state.prefix
+  )
   if (changed.length)
     throw new GitError('uncommitted_changes', changed.slice(0, 20).join('\n'))
-  return folder
+  return { ...folder, unnormalized }
 }
 
 // git needs an author: the user's own git config, else the account's name and email
@@ -936,8 +975,24 @@ export async function sync(
   const state = await getState(projectId)
   if (!state) throw new GitError('not_linked')
   const repo = state.worktree
-  await checkFolder(state)
+  const { unnormalized } = await checkFolder(state)
   const env = await identity(repo, userId)
+  // committed as .gitattributes asks (only those files, through git's filters): the folder is then
+  // clean for the merges. Ponytail: an edit to such a file in this same Sync can clash on every line
+  // (Keep my version settles it; merge.renormalize would avoid it)
+  if (unnormalized.length)
+    await git(
+      repo,
+      [
+        'commit',
+        '-q',
+        '-m',
+        'Normalize line endings (.gitattributes)',
+        '--pathspec-from-file=-',
+        '--pathspec-file-nul',
+      ],
+      { env, input: unnormalized.join('\0') }
+    )
   const remote = await syncRemote(repo, state.branch)
   const tracking = remote && `refs/remotes/${remote}/${state.branch}`
   const result = {
