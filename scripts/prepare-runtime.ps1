@@ -15,6 +15,8 @@ if ($LASTEXITCODE) { throw 'Source patching failed' }
 if (!(Test-Path runtime/yarn/package/bin/yarn.js)) {
     Invoke-WebRequest 'https://registry.npmjs.org/@yarnpkg/cli-dist/-/cli-dist-4.18.0.tgz' -OutFile downloads/yarn.tgz
     New-Item -ItemType Directory -Force runtime/yarn | Out-Null
+    # the hash prepare-runtime.sh checks too
+    if ((Get-FileHash downloads/yarn.tgz).Hash -ne '606E7E2DFC8BCC24E1B3A70A1043288A271AD2CC71CF42248FADC25F5938A497') { throw 'Checksum mismatch: downloads/yarn.tgz' }
     tar -xf downloads/yarn.tgz -C runtime/yarn
 }
 $env:PATH = "$root/runtime/node/node-v24.20.0-win-x64;$env:PATH"

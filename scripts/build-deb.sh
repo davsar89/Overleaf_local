@@ -18,8 +18,9 @@ fi
 docker start $name >/dev/null
 # zstd compresses the .deb (package.json deb.compression): xz took 16 of the build's 22 minutes.
 docker exec $name bash -c 'command -v zstd >/dev/null || { apt-get update -qq && apt-get install -y -qq zstd >/dev/null; }'
-# The checkout's files (tracked or new, not ignored) and the offline Yarn cache
-{ git ls-files -z -co --exclude-standard; find upstream/.yarn/cache -type f -print0; } |
+# The checkout's files (tracked or new, not ignored) and the offline Yarn cache, when there is
+# one (a fresh clone has none: Yarn downloads the packages yarn.lock pins)
+{ git ls-files -z -co --exclude-standard; [ ! -d upstream/.yarn/cache ] || find upstream/.yarn/cache -type f -print0; } |
   tar --null --ignore-failed-read -T - -cf - | docker exec -i $name bash -c 'mkdir -p /build && tar -xf - -C /build'
 docker exec -w /build $name bash scripts/prepare-runtime.sh
 docker exec -w /build $name bash -c 'export PATH=/build/runtime/node/node-v24.20.0-linux-x64/bin:$PATH && npm run build:frontend && rm -rf dist && npm run dist:linux'
