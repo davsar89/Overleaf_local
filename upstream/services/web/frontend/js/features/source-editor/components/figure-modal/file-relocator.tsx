@@ -5,6 +5,7 @@ import { Select } from '../../../../shared/components/select'
 import { useCurrentProjectFolders } from '../../hooks/use-current-project-folders'
 import { useTranslation } from 'react-i18next'
 import OLFormGroup from '@/shared/components/ol/ol-form-group'
+import { latexFileName } from './latex-file-name'
 
 export const FileRelocator = ({
   name,
@@ -31,8 +32,9 @@ export const FileRelocator = ({
   const nameChanged = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       setNameDirty(true)
-      setName(e.target.value)
-      onNameChanged(e.target.value)
+      const name = latexFileName(e.target.value)
+      setName(name)
+      onNameChanged(name)
     },
     [setName, setNameDirty, onNameChanged]
   )

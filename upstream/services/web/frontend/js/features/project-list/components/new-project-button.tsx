@@ -219,6 +219,18 @@ function NewProjectButton({
                 {t('existing_project_zip')}
               </OLDropdownItem>
             </li>
+            <li role="none">
+              <OLDropdownItem
+                onClick={e =>
+                  handleModalMenuClick(e, {
+                    modalVariant: 'upload_folder',
+                    dropdownMenuEvent: 'upload-folder',
+                  })
+                }
+              >
+                {t('existing_folder')}
+              </OLDropdownItem>
+            </li>
             {docxImportEnabled && (
               <li role="none">
                 <OLDropdownItem

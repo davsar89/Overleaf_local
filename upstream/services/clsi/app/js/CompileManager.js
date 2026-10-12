@@ -438,7 +438,8 @@ async function clearProjectWithListing(projectId, userId, allEntries) {
 
   for (const pathInProject of allEntries) {
     const path = Path.join(compileDir, pathInProject)
-    if (path.endsWith('/')) {
+    // test the listing entry: on Windows the join turns a trailing / into \
+    if (pathInProject.endsWith('/')) {
       await fsPromises.rmdir(path)
     } else {
       await fsPromises.unlink(path)

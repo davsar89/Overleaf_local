@@ -330,13 +330,47 @@ async function _buildTemplate(templateName, userId, projectName) {
   )
   const template = fs.readFileSync(templatePath)
   const data = {
-    project_name: projectName,
-    user,
+    project_name: latexText(projectName),
+    user: {
+      first_name: latexText(user.first_name),
+      last_name: latexText(user.last_name),
+    },
     year: new Date().getUTCFullYear(),
     month: MONTH_NAMES[new Date().getUTCMonth()],
   }
   const output = _.template(template.toString())(data)
   return output.split('\n')
+}
+
+const LATEX_SPECIALS = {
+  '\\': '\\textbackslash{}',
+  '~': '\\textasciitilde{}',
+  '^': '\\textasciicircum{}',
+}
+
+// Latin-1 and Latin Extended-A letters the default article (OT1, no packages) can't typeset;
+// measured by compiling each one with pdflatex (LaTeX 2026).
+const NOT_IN_OT1 = '«»ÐÞðþĄąĐđĘęĦħĮįĸĿŀŉŊŋŦŧŲųſ'
+const typesettable = c =>
+  /^[\x20-\x7E\u00A0-\u017F\u2013\u2014\u2018\u2019\u201C\u201D\u2026]$/u.test(c) &&
+  !NOT_IN_OT1.includes(c)
+
+/**
+ * A project or user name as text in \title and \author, so a new project compiles: LaTeX's
+ * special characters are escaped; any other character pdflatex can't typeset by default
+ * becomes its base letter where it has one (ą → a, ﬁ → fi) and is left out otherwise
+ * (Greek, Cyrillic, CJK, emoji). XeLaTeX or LuaLaTeX with a suitable font set those; the
+ * user can type them back in.
+ */
+export function latexText(text = '') {
+  return [...text.replace(/\s+/g, ' ')]
+    .map(c =>
+      typesettable(c) ? c : [...c.normalize('NFKD')].filter(typesettable).join('')
+    )
+    .join('')
+    .replace(/[\\~^#$%&_{}]/g, c => LATEX_SPECIALS[c] || `\\${c}`)
+    .replace(/ {2,}/g, ' ')
+    .trim()
 }
 
 export default {

@@ -37,6 +37,20 @@ page and Ctrl+wheel/pinch zoom. EPS is converted for the preview by the bundled
 To format LaTeX, right-click the code or open **Format** and choose **Format document
 (latexindent)**, or press Shift+Alt+F. With text selected it formats only those lines.
 It uses the bundled latexindent with the editor's 4-space indent; nothing is downloaded.
+**New Project > Existing folder** imports a copy of a folder on your computer as a new
+project named after it; the folder itself is not changed. Its `.git` folder and build
+files (`.aux`, `.log`, `.synctex.gz` …) are skipped, the main document is chosen as for
+a ZIP (the shallowest `.tex` file with `\documentclass`, preferring `main.tex`), and the
+folder needs at least one `.tex` file. Uploads have no size limit (the editor's upload,
+ZIP and folder imports, History restores, project copies); free disk space is the limit.
+A project holds up to 2000 files and folders, and a text file over 2 MB opens read-only
+but still compiles. File names can't contain `* / \ : ? < > | "`, which Windows forbids,
+so projects move between Windows and Linux; a ZIP or folder entry with such a name is
+imported with `_` in its place. A new project's `\title` and `\author` compile whatever
+the project is called: LaTeX's special characters are escaped, and characters pdfLaTeX
+can't typeset by default (Greek, Cyrillic, CJK, emoji) become their base letter (ą → a)
+or are left out. **Insert figure** saves an image with `% # { } \ ~ ^ $ &` in its name
+replaced by `_`, since they break `\includegraphics`.
 The main document, the one **Recompile** compiles, is semi-bold with a small home icon
 in the file list; right-click another `.tex` file and choose **Set as main document** to
 change it. A compile always uses the main document, even while another file with its
@@ -181,8 +195,10 @@ packages compiled there need only 22.04's glibc. Inside it, `scripts/prepare-run
 (the Linux counterpart of `prepare-runtime.ps1`, usable on Ubuntu directly) downloads
 Node and MongoDB with pinned SHA-256 hashes, compiles Redis and Nginx, installs TeX Live
 from `config/texlive.profile`, and runs the TeX check. The container is kept, so a
-rebuild repeats only what changed (`--clean` starts over). `bash scripts/check-deb.sh`
-then installs the result in clean 22.04 and 24.04 containers and checks it (see Checks).
+rebuild repeats only what changed (`--clean` starts over). The package is compressed with
+zstd, which Ubuntu 22.04's dpkg reads (xz took 16 of a rebuild's 22 minutes).
+`bash scripts/check-deb.sh` then installs the result in clean 22.04 and 24.04 containers
+and checks it (see Checks).
 
 `build:frontend` also regenerates the precompiled page templates, which production
 mode loads at startup without comparing them to their `.pug` sources.
@@ -250,7 +266,16 @@ both SyncTeX directions, word count and latexindent formatting. It also switches
 project to AGU (GRL), which writes main_agu.tex as the new main document and leaves
 main.tex unchanged, compiles it with BibTeX, changes the journal in place, switches
 back to main_article.tex and to AGU again (updating main_agu.tex), reverts twice, and
-checks that a folder named like the target file is refused. It creates test projects only in the
+checks that a folder named like the target file is refused. Then the file and name rules:
+new projects named with LaTeX special characters, accents, Greek, CJK and emoji compile; a
+120 MB file uploads and downloads unchanged; a file uploaded with a folder path lands in
+that folder; **Existing folder** imports a folder without its build files and `.git`, and
+refuses one without a `.tex` file, a path outside the folder, a count mismatch and two
+names that collide; **Make a copy** copies a project with folders; deleting a folder with
+a file in it reaches History; files in subfolders are not listed as compile output, also
+on an incremental compile; **Stop** ends a compile in a project with a folder; and a ZIP
+import picks the shallowest main document, takes a tab in the `\title` and cleans a name
+Windows forbids. It creates test projects only in the
 active workspace; use the development profile for checks. Receipts and PDFs are
 saved under `.dev-profile/verification`. The TeX check uses paths with spaces and
 an accent, disables installation and points the repository to an unavailable
@@ -274,7 +299,8 @@ on a selection, with one-step undo; the file view's PDF scale and on-screen-only
 drawing at high zoom; the window title; the main document's mark in the file list, Recompile compiling the main document while
 another file is open, right-click "Set as main document"; and the Tools menu (an AGU
 switch that opens main_agu.tex as the new main document, with no "updated externally"
-popup, and the PU estimate).
+popup, and the PU estimate); **New project > Existing folder** with a folder chosen through
+the picker; and **Insert figure** saving "50% growth.png" as "50_ growth.png".
 `npm test` also covers the template converter (with AGU variants, journal-name
 matching and the `_agu` file names) and the PU estimator (agu_pu.py's
 LaTeX tests with their inputs and expected counts), close confirmation and the NSIS same-version guard; the

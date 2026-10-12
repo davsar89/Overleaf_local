@@ -8,7 +8,9 @@
 // - Tools menu: Change template writes main_agu.tex, which becomes the main
 //   document (marked in the file tree) and is what Recompile compiles even with
 //   main.tex open; right-click > Set as main document moves the mark back;
-//   Publication units estimates PU; the window title names no online editor.
+//   Publication units estimates PU; the window title names no online editor;
+// - New project > Existing folder imports a folder without .git and build files;
+// - Insert figure > Upload from computer saves 50% growth.png as 50_ growth.png.
 // Start the dev server first (node scripts/start.mjs --dev), then run:
 //   npx electron scripts/check-editor-ui.mjs
 import fs from 'node:fs'
@@ -265,6 +267,53 @@ async function checkTools(){
   await clickText('#journal-template-modal button','Close')
 }
 
+// Sets an <input type=file>'s files as the user's picker would (a folder for webkitdirectory).
+async function setFiles(selector,files){
+  const devtools=win.webContents.debugger
+  if(!devtools.isAttached())devtools.attach('1.3')
+  const {root:document}=await devtools.sendCommand('DOM.getDocument',{depth:-1})
+  const {nodeId}=await devtools.sendCommand('DOM.querySelector',{nodeId:document.nodeId,selector})
+  assert(nodeId,selector)
+  await devtools.sendCommand('DOM.setFileInputFiles',{nodeId,files})
+}
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+// New project → Existing folder: a copy of a folder becomes a project, without .git and build files.
+async function checkOpenFolder(){
+  const folder=path.join(fs.mkdtempSync(path.join(output,'open-folder-')),'Open folder check')
+  const files={'main.tex':'\\documentclass{article}\n\\begin{document}\n\\input{sec/a}\n\\end{document}\n','sec/a.tex':'From a folder.\n','main.aux':'\\relax\n','.git/config':'[core]\n'}
+  for(const [name,text] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(folder,name)),{recursive:true});fs.writeFileSync(path.join(folder,name),text)}
+  await clickText('button','New project')
+  await clickText('.dropdown-item','Existing folder')
+  await until('the folder dialog',`!!document.querySelector('#upload-folder-modal input[type=file]')`,10000)
+  pass('New project → Existing folder opens the folder dialog')
+  await setFiles('#upload-folder-modal input[type=file]',[folder])
+  // the dialog uploads, then the page moves to the new project
+  let project
+  for(const deadline=Date.now()+120000;!project&&Date.now()<deadline;await sleep(250)){
+    try{project=await js(`location.pathname.match(/^\\/project\\/([0-9a-f]{24})$/)?.[1]`)}catch{} // navigating
+  }
+  assert(project,'the imported project opened')
+  const paths=await js(`fetch('/project/${project}/entities').then(r=>r.json()).then(b=>b.entities.map(e=>e.path).sort())`)
+  assert.deepEqual(paths,['/main.tex','/sec/a.tex'])
+  pass('the folder became a project, without .git and build files')
+}
+
+// Insert figure → Upload from computer: "50% growth.png" is saved and inserted as "50_ growth.png",
+// since a % would comment out the rest of \includegraphics.
+async function checkFigureName(){
+  const image=path.join(fs.mkdtempSync(path.join(output,'figure-')),'50% growth.png')
+  fs.writeFileSync(image,Buffer.from(png,'base64'))
+  await clickText('button[aria-label="Insert figure"][aria-haspopup="menu"]','')
+  await clickText('#toolbar-figure-menu .list-group-item','Upload from computer')
+  await until('the figure upload',`!!document.querySelector('.uppy-Dashboard-input')`,10000)
+  await setFiles('.uppy-Dashboard-input',[image])
+  await until('the safe name',`document.querySelector('#figure-modal-relocated-file-name')?.value==='50_ growth.png'`,10000)
+  await clickText('.modal-footer button','Insert figure')
+  await until('the inserted figure',`${editorText}.includes('{50_ growth.png}')`,30000)
+  pass('an uploaded figure named "50% growth.png" is inserted as 50_ growth.png')
+}
+
 app.whenReady().then(async()=>{
   let code=0
   try{
@@ -274,6 +323,7 @@ app.whenReady().then(async()=>{
     win.webContents.session.webRequest.onCompleted({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request: ${details.statusCode}`))
     win.webContents.session.webRequest.onErrorOccurred({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request failed: ${details.error}`))
     await win.loadURL(base+'/project');console.log('… opened the project list')
+    await checkOpenFolder()
     const b64=prepareProject().toString('base64')
     const created=await js(`(async()=>{
       const bytes=Uint8Array.from(atob(${JSON.stringify(b64)}),c=>c.charCodeAt(0))
@@ -293,6 +343,7 @@ app.whenReady().then(async()=>{
     // back to main.tex, the file the template tools act on
     const mainTex=await textPoint('.file-tree *','main.tex');mouse(mainTex.x,mainTex.y)
     await checkTools()
+    await checkFigureName()
     console.log(`All editor UI checks passed (project ${created.project_id})`)
   }catch(error){
     code=1;console.error('FAIL '+(error.stack||error))

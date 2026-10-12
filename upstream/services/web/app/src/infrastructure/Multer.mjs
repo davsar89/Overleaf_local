@@ -52,11 +52,13 @@ export function multerUploadHandler(options = {}) {
  * so route handlers don't each have to unlink on every error path
  */
 export function multerErrorHandler(err, req, res, next) {
-  if (req.file?.path) {
-    fs.unlink(req.file.path, unlinkErr => {
+  // req.files: a multi-file upload (desktop: an imported folder)
+  const uploads = [req.file, ...(Array.isArray(req.files) ? req.files : [])]
+  for (const uploadPath of uploads.map(file => file?.path).filter(Boolean)) {
+    fs.unlink(uploadPath, unlinkErr => {
       if (unlinkErr && unlinkErr.code !== 'ENOENT') {
         logger.warn(
-          { err: unlinkErr, uploadPath: req.file.path },
+          { err: unlinkErr, uploadPath },
           'error deleting uploaded file on multer error cleanup'
         )
       }

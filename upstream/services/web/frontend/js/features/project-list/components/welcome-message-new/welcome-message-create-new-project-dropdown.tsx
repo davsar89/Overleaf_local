@@ -141,6 +141,17 @@ function WelcomeMessageCreateNewProjectDropdown({
             {t('existing_project_zip')}
           </OLDropdownItem>
         </li>
+        <li role="none">
+          <OLDropdownItem
+            as="button"
+            onClick={e =>
+              handleDropdownItemClick(e, 'upload_folder', 'upload-folder')
+            }
+            tabIndex={-1}
+          >
+            {t('existing_folder')}
+          </OLDropdownItem>
+        </li>
         {docxImportEnabled && (
           <li role="none">
             <OLDropdownItem

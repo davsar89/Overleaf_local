@@ -3,13 +3,19 @@ import metrics from '@overleaf/metrics'
 import fs from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import Path from 'node:path'
+import crypto from 'node:crypto'
 import FileSystemImportManager from './FileSystemImportManager.mjs'
 import ProjectUploadManager from './ProjectUploadManager.mjs'
 import SessionManager from '../Authentication/SessionManager.mjs'
 import EditorController from '../Editor/EditorController.mjs'
 import ProjectLocator from '../Project/ProjectLocator.mjs'
 import Settings from '@overleaf/settings'
-import { InvalidZipFileError } from './ArchiveErrors.mjs'
+import {
+  InvalidZipFileError,
+  DuplicateFolderEntryError,
+} from './ArchiveErrors.mjs'
+import SafePath from '../Project/SafePath.mjs'
+import { resolveResourcePath } from '../../../../../../libraries/desktop-runtime/paths.mjs'
 import { expressify } from '@overleaf/promise-utils'
 import {
   DuplicateNameError,
@@ -161,7 +167,7 @@ async function uploadFile(req, res) {
       })
       const { lastFolder } = await EditorController.promises.mkdirp(
         projectId,
-        Path.dirname(Path.join('/', path.fileSystem, relativePath)),
+        Path.posix.dirname(Path.posix.join('/', path.fileSystem, relativePath)),
         userId
       )
       folderId = lastFolder._id
@@ -357,9 +363,106 @@ function multerMiddleware(req, res, next) {
   )
 }
 
+const uploadFolderSchema = z.object({
+  body: z.strictObject({
+    name: z.string().nonempty(),
+    // each file's path below the folder, in the order of the files
+    relativePath: z.union([z.string(), z.array(z.string())]),
+  }),
+})
+
+function uploadFolderMiddleware(req, res, next) {
+  return upload.array('qqfile')(req, res, err => {
+    if (err) {
+      // a client that went away: multer removes the files it was writing
+      return req.destroyed ? undefined : next(err)
+    }
+    if (!req.files?.length) {
+      return res
+        .status(400)
+        .json({ success: false, error: 'invalid_upload_request' })
+    }
+    next()
+  })
+}
+
+/**
+ * Desktop: a new project from a copy of a folder the user picked. The files arrive with their
+ * paths below the folder, are moved into a temporary folder and are imported as a zip's are.
+ */
+async function uploadFolder(req, res) {
+  const userId = SessionManager.getLoggedInUserId(req.session)
+  const { body } = parseReq(req, uploadFolderSchema)
+  const paths = [body.relativePath].flat()
+  const files = req.files
+  const dir = Path.join(
+    Settings.path.uploadFolder,
+    `folder-${crypto.randomUUID()}`
+  )
+  const invalid = () =>
+    res.status(400).json({ success: false, error: 'invalid_upload_request' })
+  try {
+    if (paths.length !== files.length) return invalid()
+    const segments = paths.map(path => path.split('/'))
+    if (segments.flat().some(s => s === '' || s === '.' || s === '..')) {
+      return invalid()
+    }
+    // files and their folders, as the project counts them
+    const folders = new Set(
+      segments.flatMap(s => s.slice(0, -1).map((_, i) => s.slice(0, i + 1).join('/')))
+    )
+    if (files.length + folders.size > Settings.maxEntitiesPerProject) {
+      return res.status(422).json({
+        success: false,
+        error: req.i18n.translate('folder_has_too_many_files', {
+          max: Settings.maxEntitiesPerProject,
+        }),
+      })
+    }
+    for (const [i, file] of files.entries()) {
+      // Windows-illegal characters become _, as in a zip import
+      const dest = resolveResourcePath(
+        dir,
+        segments[i].map(SafePath.clean).join('/')
+      )
+      // the same name twice: after cleaning, or on a case-insensitive disk
+      if (fs.existsSync(dest)) {
+        throw new DuplicateFolderEntryError({ info: { path: paths[i] } })
+      }
+      await fsPromises.mkdir(Path.dirname(dest), { recursive: true })
+      await fsPromises.rename(file.path, dest)
+    }
+    const project =
+      await ProjectUploadManager.promises.createProjectFromDirectory(
+        userId,
+        body.name,
+        dir,
+        { useTitle: false, requireTex: true }
+      )
+    res.json({ success: true, project_id: project._id })
+  } catch (error) {
+    if (error instanceof InvalidZipFileError) {
+      return res.status(422).json({
+        success: false,
+        error: req.i18n.translate(error.message),
+      })
+    }
+    logger.error({ err: error, userId }, 'error importing a folder')
+    res
+      .status(500)
+      .json({ success: false, error: req.i18n.translate('upload_failed') })
+  } finally {
+    await fsPromises.rm(dir, { recursive: true, force: true })
+    // the uploads not moved (after an error)
+    await Promise.all(files.map(file => fsPromises.rm(file.path, { force: true })))
+  }
+}
+
 export default {
   uploadProject,
   uploadFile: expressify(uploadFile),
   multerMiddleware,
   importDocument: expressify(importDocument),
+  uploadFolderMiddleware,
+  uploadFolder: expressify(uploadFolder),
 }

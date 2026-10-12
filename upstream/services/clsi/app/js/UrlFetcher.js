@@ -47,10 +47,13 @@ async function pipeUrlToFile(url, fallbackURL, filePath) {
     }
   }
 
+  // Desktop: no upload size limit, so a large file may take minutes to copy. Ponytail: a hung
+  // download now takes 30 min to fail; scale with Content-Length if that matters.
+  const timeout = 30 * 60 * 1000
   let stream
   try {
     stream = await fetchStream(url, {
-      signal: AbortSignal.timeout(60 * 1000),
+      signal: AbortSignal.timeout(timeout),
     })
   } catch (err) {
     if (
@@ -59,7 +62,7 @@ async function pipeUrlToFile(url, fallbackURL, filePath) {
       err.response.status === 404
     ) {
       stream = await fetchStream(fallbackURL, {
-        signal: AbortSignal.timeout(60 * 1000),
+        signal: AbortSignal.timeout(timeout),
       })
       url = fallbackURL
     } else {

@@ -12,6 +12,7 @@ import { waitForFileTreeUpdate } from '../../../extensions/figure-modal'
 import OLFormGroup from '@/shared/components/ol/ol-form-group'
 import OLFormControl from '@/shared/components/ol/ol-form-control'
 import OLFormLabel from '@/shared/components/ol/ol-form-label'
+import { latexFileName } from '../latex-file-name'
 
 function generateLinkedFileFetcher(
   projectId: string,
@@ -86,7 +87,7 @@ export const FigureModalUrlSource: FC = () => {
             if (!nameDirty) {
               // TODO: Improve this
               const parts = e.target.value.split('/')
-              newName = parts[parts.length - 1] ?? ''
+              newName = latexFileName(parts[parts.length - 1] ?? '')
               setName(newName)
             }
             ensureButtonActivation(e.target.value, newName, folder)

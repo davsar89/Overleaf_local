@@ -2,6 +2,7 @@ import Path from 'node:path'
 import fs from 'node:fs'
 import { callbackify } from 'node:util'
 import ArchiveManager from './ArchiveManager.mjs'
+import { NoTexFileError } from './ArchiveErrors.mjs'
 import { Doc } from '../../models/Doc.mjs'
 import DocstoreManager from '../Docstore/DocstoreManager.mjs'
 import DocumentHelper from '../Documents/DocumentHelper.mjs'
@@ -20,11 +21,13 @@ import OError from '@overleaf/o-error'
 
 export default {
   createProjectFromZipArchive: callbackify(createProjectFromZipArchive),
+  createProjectFromDirectory: callbackify(createProjectFromDirectory),
   createProjectFromZipArchiveWithName: callbackify(
     createProjectFromZipArchiveWithName
   ),
   promises: {
     createProjectFromZipArchive,
+    createProjectFromDirectory,
     createProjectFromZipArchiveWithName,
   },
 }
@@ -32,45 +35,61 @@ export default {
 async function createProjectFromZipArchive(ownerId, defaultName, zipPath) {
   const contentsPath = await _extractZip(zipPath)
   try {
-    const { path, content } =
-      await ProjectRootDocManager.promises.findRootDocFileFromDirectory(
-        contentsPath
-      )
-
-    const projectName =
-      DocumentHelper.getTitleFromTexContent(content || '') || defaultName
-    const uniqueName = await _generateUniqueName(ownerId, projectName)
-    const project = await ProjectCreationHandler.promises.createBlankProject(
-      ownerId,
-      uniqueName
-    )
-    try {
-      await _initializeProjectWithZipContents(ownerId, project, contentsPath)
-
-      if (path) {
-        await ProjectRootDocManager.promises.setRootDocFromName(
-          project._id,
-          path
-        )
-      }
-    } catch (err) {
-      // no need to wait for the cleanup here
-      ProjectDeleter.promises
-        .deleteProject(project._id, {
-          deletedReason: DeletedProjectReasons.ZIP_IMPORT_FAILURE,
-        })
-        .catch(err =>
-          logger.error(
-            { err, projectId: project._id },
-            'there was an error cleaning up project after importing a zip failed'
-          )
-        )
-      throw err
-    }
-    return project
+    return await createProjectFromDirectory(ownerId, defaultName, contentsPath)
   } finally {
     await fs.promises.rm(contentsPath, { recursive: true, force: true })
   }
+}
+
+/**
+ * A new project from the files in a directory (an extracted zip, an uploaded folder). The
+ * zip import names it after the main document's \title; a folder keeps its own name
+ * (useTitle: false) and must hold a .tex file to compile (requireTex). The directory is
+ * left for the caller to remove.
+ */
+async function createProjectFromDirectory(
+  ownerId,
+  defaultName,
+  contentsPath,
+  { useTitle = true, requireTex = false } = {}
+) {
+  const { path, content } =
+    await ProjectRootDocManager.promises.findRootDocFileFromDirectory(
+      contentsPath
+    )
+  if (requireTex && !path) {
+    throw new NoTexFileError()
+  }
+
+  const projectName =
+    (useTitle && DocumentHelper.getTitleFromTexContent(content || '')) ||
+    defaultName
+  const uniqueName = await _generateUniqueName(ownerId, projectName)
+  const project = await ProjectCreationHandler.promises.createBlankProject(
+    ownerId,
+    uniqueName
+  )
+  try {
+    await _initializeProjectWithZipContents(ownerId, project, contentsPath)
+
+    if (path) {
+      await ProjectRootDocManager.promises.setRootDocFromName(project._id, path)
+    }
+  } catch (err) {
+    // no need to wait for the cleanup here
+    ProjectDeleter.promises
+      .deleteProject(project._id, {
+        deletedReason: DeletedProjectReasons.ZIP_IMPORT_FAILURE,
+      })
+      .catch(err =>
+        logger.error(
+          { err, projectId: project._id },
+          'there was an error cleaning up project after importing a zip failed'
+        )
+      )
+    throw err
+  }
+  return project
 }
 
 async function createProjectFromZipArchiveWithName(

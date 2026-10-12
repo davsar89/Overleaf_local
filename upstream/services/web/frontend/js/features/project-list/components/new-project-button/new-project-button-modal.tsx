@@ -8,12 +8,14 @@ import { useLocation } from '@/shared/hooks/use-location'
 import { Tag } from '../../../../../../app/src/Features/Tags/types'
 
 const UploadProjectModal = lazy(() => import('./upload-project-modal'))
+const UploadFolderModal = lazy(() => import('./upload-folder-modal'))
 const ImportDocumentModal = lazy(() => import('./import-document-modal'))
 
 export type NewProjectButtonModalVariant =
   | 'blank_project'
   | 'example_project'
   | 'upload_project'
+  | 'upload_folder'
   | 'import_from_github'
   | 'import_docx'
   | 'import_markdown'
@@ -58,6 +60,12 @@ function NewProjectButtonModal({
       return (
         <Suspense fallback={<FullSizeLoadingSpinner delay={500} />}>
           <UploadProjectModal onHide={onHide} openProject={openProject} />
+        </Suspense>
+      )
+    case 'upload_folder':
+      return (
+        <Suspense fallback={<FullSizeLoadingSpinner delay={500} />}>
+          <UploadFolderModal onHide={onHide} openProject={openProject} />
         </Suspense>
       )
     case 'import_docx':

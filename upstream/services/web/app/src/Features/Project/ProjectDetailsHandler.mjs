@@ -172,8 +172,16 @@ async function generateUniqueName(userId, name, suffixes = []) {
 }
 
 function fixProjectName(name) {
-  // Remove any leading or trailing whitespace
-  name = typeof name === 'string' ? name.trim() : ''
+  // Remove any leading or trailing whitespace. Desktop: control characters (a tab in an
+  // imported \title) become a space and invisible format characters (U+200B) go, since
+  // validateProjectName rejects both and the import would fail.
+  name =
+    typeof name === 'string'
+      ? name
+          .replace(/\p{Cc}+/gu, ' ')
+          .replace(/\p{Cf}/gu, '')
+          .trim()
+      : ''
   // Apply a default name if the name is empty
   if (name === '') {
     name = 'Untitled'
@@ -187,7 +195,8 @@ function fixProjectName(name) {
     name = name.replace(/\\/g, '')
   }
   if (name.length > MAX_PROJECT_NAME_LENGTH) {
-    name = name.substr(0, MAX_PROJECT_NAME_LENGTH)
+    // without splitting an emoji's surrogate pair
+    name = name.substr(0, MAX_PROJECT_NAME_LENGTH).replace(/[\uD800-\uDBFF]$/, '')
   }
   // Remove any leading or trailing whitespace after fixing
   name = name.trim()

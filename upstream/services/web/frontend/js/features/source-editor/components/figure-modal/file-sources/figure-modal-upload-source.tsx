@@ -20,6 +20,7 @@ import OLButton from '@/shared/components/ol/ol-button'
 import MaterialIcon from '@/shared/components/material-icon'
 import OLSpinner from '@/shared/components/ol/ol-spinner'
 import { useActiveOverallTheme } from '@/shared/hooks/use-active-overall-theme'
+import { latexFileName } from '../latex-file-name'
 
 /* eslint-disable no-unused-vars */
 export enum FileUploadStatus {
@@ -105,7 +106,7 @@ export const FigureModalUploadFileSource: FC = () => {
     }
 
     const onFileAdded = (file: UppyFile) => {
-      const newName = nameDirty ? name : file.name
+      const newName = nameDirty ? name : latexFileName(file.name)
       setName(newName)
       setFile(file)
       dispatchUploadAction(newName, file, folder)

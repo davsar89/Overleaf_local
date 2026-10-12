@@ -24,6 +24,7 @@ import { useCodeMirrorViewContext } from '../../codemirror-context'
 import getMeta from '@/utils/meta'
 import OLButton from '@/shared/components/ol/ol-button'
 import OLFormGroup from '@/shared/components/ol/ol-form-group'
+import { latexFileName } from '../latex-file-name'
 
 function suggestName(path: string) {
   const parts = path.split('/')
@@ -158,7 +159,9 @@ export const FigureModalOtherProjectSource: FC = () => {
         <FileSelector
           projectId={selectedProject?._id}
           onSelectedItemChange={item => {
-            const suggestion = nameDirty ? name : suggestName(item?.path ?? '')
+            const suggestion = nameDirty
+              ? name
+              : latexFileName(suggestName(item?.path ?? ''))
             setName(suggestion)
             setFile(item ?? null)
             updateDispatch({

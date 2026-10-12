@@ -1,5 +1,5 @@
 import { callbackify } from 'node:util'
-import Path from 'node:path'
+import Path from 'node:path/posix'
 import logger from '@overleaf/logger'
 import Settings from '@overleaf/settings'
 import OError from '@overleaf/o-error'

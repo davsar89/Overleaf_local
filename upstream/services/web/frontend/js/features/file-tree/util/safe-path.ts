@@ -4,6 +4,9 @@
 //   app/src/Features/Project/SafePath.js
 //   frontend/js/ide/directives/SafePath.js
 //   frontend/js/features/file-tree/util/safe-path.js
+// Desktop: also : ? < > | " which Windows forbids in file names (the compile and the zip
+// import write them to disk). On Linux too, so projects move between computers.
+// Not checked: device names (CON, NUL...) and trailing dots.
 // eslint-disable-next-line prefer-regex-literals
 const BADCHAR_RX = new RegExp(
   `\
@@ -11,6 +14,7 @@ const BADCHAR_RX = new RegExp(
 \\/\
 \\\\\
 \\*\
+:?<>|"\
 \\u0000-\\u001F\
 \\u007F\
 \\u0080-\\u009F\

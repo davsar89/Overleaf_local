@@ -169,7 +169,8 @@ async function uploadBlobFromDisk(historyId, hash, byteLength, fsPath) {
     method: 'PUT',
     body: outStream,
     headers: { 'Content-Length': byteLength }, // add the content length to work around problems with chunked encoding in node 18
-    signal: AbortSignal.timeout(60 * 1000),
+    // no upload size limit (desktop): 60 s, plus 1 s per 10 MB for large files
+    signal: AbortSignal.timeout(60 * 1000 + Math.ceil(byteLength / 10_000)),
     basicAuth: HISTORY_V1_BASIC_AUTH,
   })
 }

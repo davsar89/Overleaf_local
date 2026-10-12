@@ -426,3 +426,22 @@ test('AGU variants come out in agujournal2019, need nothing on a second pass and
   assert.deepEqual(detectTemplate(variants['older agujournal class, "GRL", an article title block, natbib, agufull08'][0]),
     {template:'agu',documentClass:'agujournal',journal:GRL,journalText:'GRL'})
 })
+
+test('a .bib name with a space gets a warning, and a multi-line short title stays commented out', () => {
+  const source=String.raw`\documentclass{article}
+\usepackage{biblatex}
+\addbibresource{My Refs.bib}
+\title[Short
+title]{A long title}
+\author{Ada Lovelace}
+\begin{document}
+\maketitle
+Text.
+\printbibliography
+\end{document}
+`
+  const {text,warnings}=convertDocument(source,{template:'agu',journal:GRL})
+  assert.ok(warnings.includes('BibTeX can\'t read "My Refs.bib": rename it without spaces.'),JSON.stringify(warnings))
+  assert.match(text,/^% short title: Short title$/m)
+  assert.doesNotMatch(text,/^title\]/m)
+})

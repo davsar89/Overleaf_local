@@ -226,6 +226,14 @@ const settings = {
       process.env.SUBNET_RATE_LIMITER_DISABLED !== 'false',
   },
 
+  // Desktop: one local user, so upload limits and rate limits protect nothing. Disk space is
+  // the limit. Finite, because Infinity reaches the frontend as null. history-v1 has its own
+  // limit (scripts/start.mjs). Kept: 2000 files per project and 2 MiB per editable text file.
+  maxUploadSize: Number.MAX_SAFE_INTEGER,
+  projectUploadTimeout: 0, // Uppy: no progress timer, also while the server imports
+  compileSizeLimit: '1gb', // clsi: the text of all docs sent to a compile (default 7mb)
+  disableRateLimits: true,
+
   // These credentials are used for authenticating api requests
   // between services that may need to go over public channels
   httpAuthUsers,

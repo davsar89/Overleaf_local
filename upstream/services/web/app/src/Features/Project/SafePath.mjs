@@ -20,6 +20,9 @@
 
 const load = function () {
   let SafePath
+  // Desktop: also : ? < > | " which Windows forbids in file names (the compile and the zip
+  // import write them to disk). On Linux too, so projects move between computers.
+  // Not checked: device names (CON, NUL...) and trailing dots.
   // eslint-disable-next-line prefer-regex-literals
   const BADCHAR_RX = new RegExp(
     `\
@@ -27,6 +30,7 @@ const load = function () {
 \\/\
 \\\\\
 \\*\
+:?<>|"\
 \\u0000-\\u001F\
 \\u007F\
 \\u0080-\\u009F\

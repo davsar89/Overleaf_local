@@ -38,8 +38,8 @@ export default function FileTreeUploadDoc() {
   const [overwrite, setOverwrite] = useState(false)
   const dashboardRef = useRef<HTMLDivElement>(null)
 
-  const maxNumberOfFiles = 180
-  const maxFileSize = getMeta('ol-ExposedSettings').maxUploadSize
+  const { maxEntitiesPerProject: maxNumberOfFiles, maxUploadSize: maxFileSize } =
+    getMeta('ol-ExposedSettings')
 
   // calculate conflicts
   const buildConflicts = (files: Record<string, any>) => {
@@ -174,6 +174,7 @@ export default function FileTreeUploadDoc() {
           // limit: maxConnections || 1,
           limit: 1,
           fieldName: 'qqfile', // "qqfile" field inherited from FineUploader
+          timeout: 0, // no progress timer: a large file takes the server a while to import
         })
         // close the modal when all the uploads completed successfully
         .on('complete', result => {

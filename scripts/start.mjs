@@ -56,7 +56,7 @@ const env = {...process.env, NODE_ENV:'production', OVERLEAF_CONFIG:path.join(ro
   NODE_OPTIONS:'', LANG:'C', LC_ALL:'C', LC_CTYPE:'C',
   // Linux: Perl, Ghostscript (epstopdf) and pdftocairo come from the system (the .deb depends on them).
   PATH:(win?[texbin,path.dirname(binary('perl')),path.join(root,'runtime/perl/c/bin'),path.dirname(binary('node')),process.env.SystemRoot+'/System32']:[texbin,path.dirname(binary('node')),'/usr/local/bin','/usr/bin','/bin']).join(path.delimiter),
-  NODE_CONFIG:JSON.stringify({persistor:{backend:'fs',useSubdirectories:true},mongo:{uri:`mongodb://${host}:27017/sharelatex?replicaSet=overleaf`},blobStore:{globalBucket:forward(path.join(profile,'data/history/overleaf-global-blobs')),projectBucket:forward(path.join(profile,'data/history/overleaf-project-blobs'))},chunkStore:{bucket:forward(path.join(profile,'data/history/overleaf-chunks'))},zipStore:{bucket:forward(path.join(profile,'data/history/overleaf-zips'))}})
+  NODE_CONFIG:JSON.stringify({maxFileUploadSize:String(Number.MAX_SAFE_INTEGER),persistor:{backend:'fs',useSubdirectories:true},mongo:{uri:`mongodb://${host}:27017/sharelatex?replicaSet=overleaf`},blobStore:{globalBucket:forward(path.join(profile,'data/history/overleaf-global-blobs')),projectBucket:forward(path.join(profile,'data/history/overleaf-project-blobs'))},chunkStore:{bucket:forward(path.join(profile,'data/history/overleaf-chunks'))},zipStore:{bucket:forward(path.join(profile,'data/history/overleaf-zips'))}})
 }
 delete env.FONTCONFIG_FILE
 delete env.FONTCONFIG_PATH

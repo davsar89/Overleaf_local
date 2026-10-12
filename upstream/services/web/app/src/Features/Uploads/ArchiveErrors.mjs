@@ -27,8 +27,31 @@ export class ZipContentsTooLargeError extends InvalidZipFileError {
   }
 }
 
+// Desktop: an imported folder (or, later, a Git repository) with no .tex file to compile
+export class NoTexFileError extends InvalidZipFileError {
+  constructor(options) {
+    super({
+      message: 'folder_has_no_tex_file',
+      ...options,
+    })
+  }
+}
+
+// Desktop: two files that end up with the same name, after SafePath.clean or on a
+// case-insensitive disk
+export class DuplicateFolderEntryError extends InvalidZipFileError {
+  constructor(options) {
+    super({
+      message: 'folder_duplicate_name',
+      ...options,
+    })
+  }
+}
+
 export default {
   InvalidZipFileError,
   EmptyZipFileError,
   ZipContentsTooLargeError,
+  NoTexFileError,
+  DuplicateFolderEntryError,
 }

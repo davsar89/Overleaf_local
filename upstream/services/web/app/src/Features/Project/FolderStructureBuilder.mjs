@@ -1,4 +1,4 @@
-import Path from 'node:path'
+import Path from 'node:path/posix'
 import OError from '@overleaf/o-error'
 import mongodb from 'mongodb-legacy'
 

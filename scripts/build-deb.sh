@@ -13,9 +13,11 @@ if [ "${1:-}" = --clean ]; then docker rm -f $name >/dev/null 2>&1 || true; fi
 if ! docker container inspect $name >/dev/null 2>&1; then
   # 12 GB, file cache included: a build otherwise fills the WSL 2 VM with cache.
   docker run -d --name $name --memory 12g --memory-swap 12g ubuntu:22.04 sleep infinity >/dev/null
-  docker exec $name bash -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates curl xz-utils perl gpg build-essential python3 git libpcre2-dev zlib1g-dev libfontconfig1 ghostscript >/dev/null'
+  docker exec $name bash -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates curl xz-utils perl gpg build-essential python3 git libpcre2-dev zlib1g-dev libfontconfig1 ghostscript zstd >/dev/null'
 fi
 docker start $name >/dev/null
+# zstd compresses the .deb (package.json deb.compression): xz took 16 of the build's 22 minutes.
+docker exec $name bash -c 'command -v zstd >/dev/null || { apt-get update -qq && apt-get install -y -qq zstd >/dev/null; }'
 # The checkout's files (tracked or new, not ignored) and the offline Yarn cache
 { git ls-files -z -co --exclude-standard; find upstream/.yarn/cache -type f -print0; } |
   tar --null --ignore-failed-read -T - -cf - | docker exec -i $name bash -c 'mkdir -p /build && tar -xf - -C /build'

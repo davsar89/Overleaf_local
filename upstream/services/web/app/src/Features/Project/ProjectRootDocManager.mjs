@@ -164,7 +164,7 @@ async function _sortFileList(listToSort, rootDirectory) {
         return {
           size: stat.size,
           path: filePath,
-          elements: filePath.split(Path.sep).length,
+          elements: filePath.split('/').length, // globby returns / paths, on Windows too
           name: Path.basename(filePath),
         }
       })

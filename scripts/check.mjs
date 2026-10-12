@@ -112,5 +112,80 @@ assert.equal((await request(`/project/${tid}/doc/${toArticle.docId}`,{method:'DE
 assert.equal((await request(`/project/${tid}/folder`,{method:'POST',headers:json,body:JSON.stringify({name:'main_article.tex'})})).status,200)
 const blocked=await templatePost({template:'article'});assert.equal(blocked.status,409);assert.match((await blocked.json()).message,/folder named main_article\.tex/)
 template=await templateState();assert.equal(template.rootDocPath,'main_agu.tex');assert.equal(await projectFile('main_agu.tex'),agu)
-const result={url:base,projectId:id,pdfBytes:bytes.length,zipBytes:zipBytes.length,passed:['no-login','redirects','csrf','origin','zip-import','nested-file-compile','pdf-download','zip-export','history','synctex','wordcount','latexindent','journal-template']}
+// Files and names. Helpers: a zip import from {path: text}, a compile, a project's file paths and name.
+const crypto=await import('node:crypto'),sha256=data=>crypto.createHash('sha256').update(data).digest('hex')
+async function importZip(name,files){
+ const a=archiver('zip'),chunks=[],done=new Promise((resolve,reject)=>{a.on('end',resolve);a.on('error',reject)});a.on('data',chunk=>chunks.push(chunk))
+ for(const [file,text] of Object.entries(files))a.append(text,{name:file})
+ await a.finalize();await done
+ const body=new FormData();body.set('name',name+'.zip');body.set('qqfile',new Blob([Buffer.concat(chunks)]),name+'.zip')
+ const r=await (await request('/project/new/upload',{method:'POST',headers:{'x-csrf-token':csrf},body})).json();assert.equal(r.success,true,JSON.stringify(r));return r.project_id
+}
+const compile=async(project,options={stopOnFirstError:true})=>(await request(`/project/${project}/compile`,{method:'POST',headers:json,body:JSON.stringify(options)})).json()
+const paths=async project=>(await (await request(`/project/${project}/entities`)).json()).entities.map(entity=>entity.path)
+const nameOf=async project=>(await (await request('/user/projects')).json()).projects.find(p=>p._id===project).name
+const rootOf=async project=>(await (await request(`/project/${project}/journal-template`)).json()).rootDocPath
+const fileOf=async(project,name)=>unzip(Buffer.from(await (await request(`/Project/${project}/download/zip`)).arrayBuffer()),name)
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)) // a compile right after another is refused as too recent
+// A new project's \title is LaTeX-safe: it compiles whatever the project is called.
+for(const [name,title] of [['My_paper & 50% #1 {x} ~^ $','My\\_paper \\& 50\\% \\#1 \\{x\\} \\textasciitilde{}\\textasciicircum{} \\$'],['Étude naïve – Łęczyca','Étude naïve – Łeczyca'],['β-decay 🎓 中文','-decay']]){
+ const created=await (await request('/project/new',{method:'POST',headers:json,body:JSON.stringify({projectName:name,template:'none'})})).json()
+ const project=created.project_id;assert(project,JSON.stringify(created))
+ assert(( await fileOf(project,'main.tex')).includes(`\\title{${title}}`),name)
+ const c=await compile(project);assert.equal(c.status,'success',`${name}: ${JSON.stringify(c)}`)
+}
+// No upload size limit: 120 MB (over web's and history-v1's former 50 MB) into a folder, back byte for
+// byte, and a compile with it present (clsi copies it). A file with a folder path lands in that folder
+// (Windows built the path with \, so the upload failed).
+const big=crypto.randomBytes(120*1024*1024),folder=await (await request(`/project/${id}/folder`,{method:'POST',headers:json,body:JSON.stringify({name:'data'})})).json()
+const upload=async(name,data,relativePath)=>{const body=new FormData();body.set('name',name);if(relativePath)body.set('relativePath',relativePath);body.set('qqfile',new Blob([data]),name);const r=await request(`/Project/${id}/upload?folder_id=${folder._id}`,{method:'POST',headers:{'x-csrf-token':csrf},body});assert.equal(r.status,200,await r.clone().text());return r.json()}
+const bigFile=await upload('big.bin',big)
+assert.equal(sha256(Buffer.from(await (await request(`/project/${id}/file/${bigFile.entity_id}`)).arrayBuffer())),sha256(big))
+await upload('x.txt','in a folder','sub/dir/x.txt');assert((await paths(id)).includes('/data/sub/dir/x.txt'))
+await pause(2000);assert.equal((await compile(id)).status,'success')
+// Subfolder sources are not compile output (Windows listed chapters\section.tex), on a second compile too.
+await pause(2000);const again=await compile(id,{incrementalCompilesEnabled:true});assert.equal(again.status,'success');assert(!again.outputFiles.some(file=>file.path.includes('section.tex')),JSON.stringify(again.outputFiles.map(f=>f.path)))
+// Open folder: a copy of a local folder becomes a project named after it. Build files, .git and names
+// Windows forbids are handled as in a zip; paths outside the folder, no .tex file, a count mismatch and
+// two files ending up with one name are refused, with no project left behind.
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
+const uploadFolder=async(name,files,extraPaths=[])=>{const body=new FormData();body.set('name',name);for(const p of [...Object.keys(files),...extraPaths])body.append('relativePath',p);for(const [p,data] of Object.entries(files))body.append('qqfile',new Blob([data]),p.split('/').pop());const r=await request('/project/new/upload-folder',{method:'POST',headers:{'x-csrf-token':csrf},body});return {status:r.status,body:await r.json()}}
+const projectCount=async()=>(await (await request('/user/projects')).json()).projects.length
+const folderImport=await uploadFolder('Folder import check',{'main.tex':'\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\\input{sec/a}\n\\includegraphics[width=1cm]{fig/x}\n\\end{document}\n','sec/a.tex':'Imported from a folder.\n','fig/x.png':png,'data/big.bin':big.subarray(0,60*1024*1024),'notes/a:b.tex':'x\n','main.aux':'\\relax\n','.git/config':'[core]\n'})
+assert.equal(folderImport.status,200,JSON.stringify(folderImport));const fid=folderImport.body.project_id
+assert.match(await nameOf(fid),/^Folder import check( \(\d+\))?$/);assert.equal(await rootOf(fid),'main.tex')
+const folderPaths=await paths(fid);for(const p of ['/main.tex','/sec/a.tex','/fig/x.png','/data/big.bin','/notes/a_b.tex'])assert(folderPaths.includes(p),`${p} in ${folderPaths}`)
+assert(!folderPaths.some(p=>p.endsWith("main.aux")||p.includes(".git")),JSON.stringify(folderPaths))
+assert.equal((await compile(fid)).status,'success')
+const before=await projectCount()
+const noTex=await uploadFolder('No tex',{'notes.txt':'x'});assert.equal(noTex.status,422);assert.equal(noTex.body.error,'The folder has no .tex file to compile.')
+assert.equal((await uploadFolder('Outside',{'main.tex':'x','../evil.tex':'x'})).status,400)
+assert.equal((await uploadFolder('Mismatch',{'main.tex':'x'},['extra.tex'])).status,400)
+const duplicate=await uploadFolder('Duplicate',{'main.tex':'x','x:y.tex':'x','x?y.tex':'x'});assert.equal(duplicate.status,422);assert.match(duplicate.body.error,/same name/)
+assert.equal(await projectCount(),before)
+const uploads=path.join(root,'.dev-profile/tmp/uploads');if(fs.existsSync(uploads))assert.deepEqual(fs.readdirSync(uploads).filter(f=>f.startsWith('folder-')),[])
+// Make a copy (Windows: \main.tex broke the folder structure, so every copy failed).
+const copy=await (await request(`/Project/${id}/clone`,{method:'POST',headers:json,body:JSON.stringify({projectName:'Copy check'})})).json()
+assert.deepEqual((await paths(copy.project_id)).sort(),(await paths(id)).sort());await pause(1000);assert.equal((await compile(copy.project_id)).status,'success')
+// Deleting a folder with a file in it reaches History (Windows sent \gone\a.tex and the history queue stopped).
+const gone=await (await request(`/project/${fid}/folder`,{method:'POST',headers:json,body:JSON.stringify({name:'gone'})})).json()
+assert.equal((await request(`/project/${fid}/doc`,{method:'POST',headers:json,body:JSON.stringify({name:'a.tex',parent_folder_id:gone._id})})).status,200)
+const flush=async project=>assert.equal((await request(`/project/${project}/flush`,{method:'POST',headers:{'x-csrf-token':csrf}})).status,200)
+await flush(fid);assert.equal((await request(`/project/${fid}/folder/${gone._id}`,{method:'DELETE',headers:{'x-csrf-token':csrf}})).status,204)
+assert.equal((await request(`/project/${fid}/doc`,{method:'POST',headers:json,body:JSON.stringify({name:'after.tex'})})).status,200);await flush(fid)
+const latest=(await (await request(`/project/${fid}/updates`)).json()).updates[0].toV
+const versionZip=Buffer.from(await (await request(`/project/${fid}/version/${latest}/zip`)).arrayBuffer())
+await unzip(versionZip,'after.tex');await assert.rejects(unzip(versionZip,'gone/a.tex'))
+// Stop in a project with a folder (Windows: unlink of the folder failed and the compile gave a server error).
+const loop=await importZip('Stop check',{'main.tex':'\\documentclass{article}\n\\begin{document}\n\\input{chapters/loop}\n\\end{document}\n','chapters/loop.tex':'\\def\\x{\\x}\\x\n'})
+const looping=compile(loop).catch(error=>({status:String(error)}));await pause(4000)
+assert.equal((await request(`/project/${loop}/compile/stop`,{method:'POST',headers:{'x-csrf-token':csrf}})).status,200);assert.equal((await looping).status,'terminated')
+// Zip import: the shallowest main document wins (Windows counted every file at depth 1); a tab in the
+// \title doesn't fail the import; a name Windows forbids is imported cleaned; and such a name is refused.
+assert.equal(await rootOf(await importZip('Depth check',{'paper.tex':'\\documentclass{article}\n\\begin{document}\n'+'Text. '.repeat(1500)+'\n\\end{document}\n','figures/plot.tex':'\\documentclass{standalone}\n\\begin{document}x\\end{document}\n'})),'paper.tex')
+assert.match(await nameOf(await importZip('Tab check',{'main.tex':'\\documentclass{article}\n\\title{Tab\tcheck}\n\\begin{document}x\\end{document}\n'})),/^Tab check( \(\d+\))?$/) // (2) on a rerun
+const colon=await importZip('Colon check',{'main.tex':'\\documentclass{article}\n\\begin{document}x\\end{document}\n','notes/draft: v2.tex':'Cleaned.\n'}) // not first: archiver drops a leading "word:" as a drive
+assert((await paths(colon)).includes('/notes/draft_ v2.tex'));assert.equal((await compile(colon)).status,'success')
+assert.equal((await request(`/project/${colon}/doc`,{method:'POST',headers:json,body:JSON.stringify({name:'a:b.tex'})})).status,400)
+const result={url:base,projectId:id,pdfBytes:bytes.length,zipBytes:zipBytes.length,passed:['no-login','redirects','csrf','origin','zip-import','nested-file-compile','pdf-download','zip-export','history','synctex','wordcount','latexindent','journal-template','safe-title','no-size-limit','folder-upload','subfolder-compile','open-folder','make-a-copy','folder-delete-history','stop','zip-names']}
 fs.writeFileSync(path.join(output,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result))

@@ -768,7 +768,10 @@ function articleTitleToAgu(text, packages) {
   const titleNotes = [
     // agujournal2019's \title has no short form
     ...title.flatMap(t =>
-      t.optional.length ? [`% short title: ${clean(t.optional[0])}`] : []
+      // on one line, so all of it stays commented out
+      t.optional.length
+        ? [`% short title: ${clean(t.optional[0]).replace(/\s+/g, ' ')}`]
+        : []
     ),
     ...notesOf(title),
   ]
@@ -1059,6 +1062,13 @@ function toAgu(text, journal, current) {
       warnings.push(
         `Add \\bibliography{${bibFiles}} where the reference list should go.`
       )
+    }
+    // biber reads such names; BibTeX stops with "White space in argument"
+    for (const r of resources) {
+      const name = r.args[0].trim()
+      if (/\s/.test(name)) {
+        warnings.push(`BibTeX can't read "${name}": rename it without spaces.`)
+      }
     }
   }
 

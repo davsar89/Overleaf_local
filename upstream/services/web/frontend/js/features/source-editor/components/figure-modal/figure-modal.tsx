@@ -251,11 +251,13 @@ const FigureModalContent = () => {
       const caption = includeCaption ? `\n\t\\caption{\${Enter Caption}}` : ''
       const label = includeLabel ? `\n\t\\label{\${fig:placeholder}}` : ''
       const graphicsCommand = isSvg ? 'includesvg' : 'includegraphics'
+      // \{ \} are literal braces in a snippet, so ${…} or #{…} in a file name isn't a field
+      const snippetPath = insertPath.replace(/[{}]/g, '\\$&')
 
       snippet(
         `\\begin{figure}
 \t\\centering
-\t\\${graphicsCommand}${widthArgument}{${insertPath}}${caption}${label}
+\t\\${graphicsCommand}${widthArgument}{${snippetPath}}${caption}${label}
 \\end{figure}${suffix}\${}`
       )(
         { state: view.state, dispatch: view.dispatch },

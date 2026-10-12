@@ -7,7 +7,7 @@ async function walkFolder(compileDir, d, files, allEntries) {
     withFileTypes: true,
   })
   for (const dirent of dirents) {
-    const p = Path.join(d, dirent.name)
+    const p = Path.posix.join(d, dirent.name) // compared with resource paths, which use / on Windows too
     if (dirent.isDirectory()) {
       await walkFolder(compileDir, p, files, allEntries)
       allEntries.push(p + '/')
