@@ -136,11 +136,13 @@ export default function GitSyncModal({
                 branch={info.branch}
                 remote={info.remotes.find(r => r.name === info.remote)}
               />
-              <p className="git-muted">
-                {info.remote
-                  ? t('git_sync_to_remote')
-                  : t('git_sync_no_remote')}
-              </p>
+              {!done && (
+                <p className="git-muted">
+                  {info.remote
+                    ? t('git_sync_to_remote')
+                    : t('git_sync_no_remote')}
+                </p>
+              )}
             </>
           )}
           {info?.problem && (
@@ -205,11 +207,12 @@ export default function GitSyncModal({
             </div>
           )}
           {done && (
-            <div aria-live="polite">
-              <Notification
-                type="success"
-                content={summary || t('git_result_nothing')}
-              />
+            <div className="git-done" aria-live="polite">
+              <MaterialIcon type="check_circle" />
+              <strong>
+                {summary ? t('git_synced') : t('git_result_nothing')}
+              </strong>
+              {summary && <span className="git-muted">{summary}</span>}
             </div>
           )}
           {result?.conflict && (

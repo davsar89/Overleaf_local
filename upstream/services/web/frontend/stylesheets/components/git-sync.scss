@@ -124,3 +124,51 @@
   align-items: center;
   gap: var(--spacing-02);
 }
+
+// a small note with its icon (credentials)
+.git-note {
+  display: flex;
+  gap: var(--spacing-03);
+  margin-bottom: 0;
+  color: var(--content-secondary-themed);
+  font-size: var(--font-size-02);
+}
+
+// Set up Git: what it does, one icon each
+.git-points {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-03);
+  margin-bottom: var(--spacing-07);
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-04);
+  }
+
+  .material-symbols {
+    color: var(--content-secondary-themed);
+  }
+}
+
+// Sync done: a check, then what it did
+.git-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-02);
+  padding: var(--spacing-04) 0 var(--spacing-02);
+  text-align: center;
+
+  .material-symbols {
+    font-size: 3rem;
+    color: var(--content-positive-themed);
+  }
+
+  strong {
+    font-size: var(--font-size-05);
+  }
+}

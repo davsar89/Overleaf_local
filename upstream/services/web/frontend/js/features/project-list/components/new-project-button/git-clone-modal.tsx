@@ -73,9 +73,10 @@ function GitCloneModal({
         }}
       >
         <OLModalHeader>
-          <OLModalTitle as="h3">{t('git_repository')}</OLModalTitle>
+          <OLModalTitle as="h3">{t('git_clone_title')}</OLModalTitle>
         </OLModalHeader>
         <OLModalBody>
+          <p className="git-muted">{t('git_clone_lead')}</p>
           <OLFormLabel htmlFor="git-clone-url">
             {t('git_repository_url')}
           </OLFormLabel>
@@ -88,17 +89,19 @@ function GitCloneModal({
           />
           <OLFormText>{t('git_url_help')}</OLFormText>
           <OLFormLabel htmlFor="git-clone-branch" className="mt-3">
-            {t('git_branch_optional')}
+            {t('git_branch')}{' '}
+            <span className="fw-normal">({t('optional')})</span>
           </OLFormLabel>
           <OLFormControl
             id="git-clone-branch"
             value={branch}
             onChange={event => setBranch(event.target.value)}
+            placeholder={t('git_default_branch')}
           />
-          <div className="git-card git-muted mt-4">
+          <p className="git-note mt-4">
             <MaterialIcon type="key" />
             {t('git_credentials_explanation')}
-          </div>
+          </p>
           {cloning && (
             <div aria-live="polite">
               <LoadingSpinner

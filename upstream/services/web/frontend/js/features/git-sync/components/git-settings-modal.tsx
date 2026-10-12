@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   OLModal,
@@ -11,7 +11,6 @@ import OLButton from '@/shared/components/ol/ol-button'
 import OLFormControl from '@/shared/components/ol/ol-form-control'
 import OLFormLabel from '@/shared/components/ol/ol-form-label'
 import OLFormSelect from '@/shared/components/ol/ol-form-select'
-import OLFormText from '@/shared/components/ol/ol-form-text'
 import LoadingSpinner from '@/shared/components/loading-spinner'
 import MaterialIcon from '@/shared/components/material-icon'
 import { getJSON, postJSON } from '@/infrastructure/fetch-json'
@@ -86,6 +85,11 @@ export default function GitSettingsModal({
   const base = `/project/${projectId}/git`
   const remote = info?.remotes?.find(r => r.name === info.remote)
   const setup = info?.linked === false
+  // Set up Git: the URL field has the focus, so a remote can be typed (or Enter sets up)
+  const setupInput = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (setup) setupInput.current?.focus()
+  }, [setup])
 
   return (
     <OLModal show={show} onHide={onHide} id="git-settings-modal" animation>
@@ -107,21 +111,35 @@ export default function GitSettingsModal({
               })
             }}
           >
-            <p className="git-muted">
-              {info.gitMissing
-                ? t('git_error_git_missing')
-                : t('git_setup_explanation')}
-            </p>
+            {info.gitMissing && (
+              <GitErrorMessage error={{ key: 'git_error_git_missing' }} />
+            )}
+            <p>{t('git_setup_lead')}</p>
+            <ul className="git-points">
+              <li>
+                <MaterialIcon type="commit" />
+                {t('git_setup_point_commit')}
+              </li>
+              <li>
+                <MaterialIcon type="cloud_upload" />
+                {t('git_setup_point_remote')}
+              </li>
+            </ul>
             <OLFormLabel htmlFor="git-setup-url">
-              {t('git_remote_url_optional')}
+              {t('git_remote_url')}{' '}
+              <span className="fw-normal">({t('optional')})</span>
             </OLFormLabel>
             <OLFormControl
+              ref={setupInput}
               id="git-setup-url"
               value={url}
               onChange={event => setUrl(event.target.value)}
               placeholder="git@github.com:user/paper.git"
             />
-            <OLFormText>{t('git_credentials_explanation')}</OLFormText>
+            <p className="git-note mt-3">
+              <MaterialIcon type="key" />
+              {t('git_credentials_explanation')}
+            </p>
           </form>
         )}
         {info?.linked && (
