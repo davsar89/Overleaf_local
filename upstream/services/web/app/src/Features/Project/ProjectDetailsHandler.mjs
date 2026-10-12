@@ -196,7 +196,9 @@ function fixProjectName(name) {
   }
   if (name.length > MAX_PROJECT_NAME_LENGTH) {
     // without splitting an emoji's surrogate pair
-    name = name.substr(0, MAX_PROJECT_NAME_LENGTH).replace(/[\uD800-\uDBFF]$/, '')
+    name = name
+      .substr(0, MAX_PROJECT_NAME_LENGTH)
+      .replace(/[\uD800-\uDBFF]$/, '')
   }
   // Remove any leading or trailing whitespace after fixing
   name = name.trim()

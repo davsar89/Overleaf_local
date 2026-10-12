@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import Path from 'node:path'
 import {resolveResourcePath} from '../../../../../../libraries/desktop-runtime/paths.mjs'
+import SafePath from '../Project/SafePath.mjs'
 import { pipeline } from 'node:stream'
 import { callbackify } from 'node:util'
 import yauzl from 'yauzl'
@@ -15,7 +16,6 @@ import {
   ZipContentsTooLargeError,
 } from './ArchiveErrors.mjs'
 import FileTypeManager from './FileTypeManager.mjs'
-import SafePath from '../Project/SafePath.mjs'
 
 // Desktop: no size limit (was 300 MB). Ponytail: a zip bomb would fill the disk, but the zip is
 // the user's own file on their own computer. The file-count check below stays.
@@ -42,7 +42,10 @@ function _checkFilePath(entry, destination) {
   // check that the destination file path is normalized
   // Desktop: a name Windows can't write (notes: draft.tex) becomes notes_ draft.tex, as
   // SafePath.clean does elsewhere, instead of failing the write or the import
-  const cleanedFilename = transformedFilename.split('/').map(SafePath.clean).join('/')
+  const cleanedFilename = transformedFilename
+    .split('/')
+    .map(SafePath.clean)
+    .join('/')
   const dest = resolveResourcePath(destination, cleanedFilename)
   if (transformedFilename !== Path.posix.normalize(transformedFilename)) {
     throw new Error('unnormalized path')

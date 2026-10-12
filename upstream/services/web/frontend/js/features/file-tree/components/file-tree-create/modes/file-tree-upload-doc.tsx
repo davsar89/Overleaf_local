@@ -38,8 +38,10 @@ export default function FileTreeUploadDoc() {
   const [overwrite, setOverwrite] = useState(false)
   const dashboardRef = useRef<HTMLDivElement>(null)
 
-  const { maxEntitiesPerProject: maxNumberOfFiles, maxUploadSize: maxFileSize } =
-    getMeta('ol-ExposedSettings')
+  const {
+    maxEntitiesPerProject: maxNumberOfFiles,
+    maxUploadSize: maxFileSize,
+  } = getMeta('ol-ExposedSettings')
 
   // calculate conflicts
   const buildConflicts = (files: Record<string, any>) => {

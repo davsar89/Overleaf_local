@@ -46,8 +46,7 @@ function UploadFolderModal({
   const upload = useCallback(
     (files: File[]) => {
       // webkitRelativePath is "<folder>/<path below it>", with / on every platform
-      const below = (file: File) =>
-        file.webkitRelativePath.split('/').slice(1)
+      const below = (file: File) => file.webkitRelativePath.split('/').slice(1)
       // checked below a fixed name, so the picked folder's own name can't match a rule
       const kept = files.filter(file =>
         isAcceptableFile(
@@ -63,7 +62,9 @@ function UploadFolderModal({
       const folders = new Set(
         paths.flatMap(path => {
           const parts = path.split('/')
-          return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))
+          return parts
+            .slice(0, -1)
+            .map((_, i) => parts.slice(0, i + 1).join('/'))
         })
       )
       const { maxEntitiesPerProject } = getMeta('ol-ExposedSettings')

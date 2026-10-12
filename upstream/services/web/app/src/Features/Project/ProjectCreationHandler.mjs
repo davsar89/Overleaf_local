@@ -351,9 +351,9 @@ const LATEX_SPECIALS = {
 // Latin-1 and Latin Extended-A letters the default article (OT1, no packages) can't typeset;
 // measured by compiling each one with pdflatex (LaTeX 2026).
 const NOT_IN_OT1 = '«»ÐÞðþĄąĐđĘęĦħĮįĸĿŀŉŊŋŦŧŲųſ'
-const typesettable = c =>
-  /^[\x20-\x7E\u00A0-\u017F\u2013\u2014\u2018\u2019\u201C\u201D\u2026]$/u.test(c) &&
-  !NOT_IN_OT1.includes(c)
+const TYPESETTABLE =
+  /^[\x20-\x7E\u00A0-\u017F\u2013\u2014\u2018\u2019\u201C\u201D\u2026]$/u
+const typesettable = c => TYPESETTABLE.test(c) && !NOT_IN_OT1.includes(c)
 
 /**
  * A project or user name as text in \title and \author, so a new project compiles: LaTeX's
@@ -365,7 +365,9 @@ const typesettable = c =>
 export function latexText(text = '') {
   return [...text.replace(/\s+/g, ' ')]
     .map(c =>
-      typesettable(c) ? c : [...c.normalize('NFKD')].filter(typesettable).join('')
+      typesettable(c)
+        ? c
+        : [...c.normalize('NFKD')].filter(typesettable).join('')
     )
     .join('')
     .replace(/[\\~^#$%&_{}]/g, c => LATEX_SPECIALS[c] || `\\${c}`)

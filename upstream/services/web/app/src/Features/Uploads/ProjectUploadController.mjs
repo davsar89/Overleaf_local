@@ -371,20 +371,12 @@ const uploadFolderSchema = z.object({
   }),
 })
 
-function uploadFolderMiddleware(req, res, next) {
-  return upload.array('qqfile')(req, res, err => {
-    if (err) {
-      // a client that went away: multer removes the files it was writing
-      return req.destroyed ? undefined : next(err)
-    }
-    if (!req.files?.length) {
-      return res
-        .status(400)
-        .json({ success: false, error: 'invalid_upload_request' })
-    }
-    next()
-  })
-}
+// errors go to multerErrorHandler; a client that went away needs no reply (multer removes
+// the files it wrote)
+const uploadFolderMiddleware = (req, res, next) =>
+  upload.array('qqfile')(req, res, err =>
+    err && req.destroyed ? undefined : next(err)
+  )
 
 /**
  * Desktop: a new project from a copy of a folder the user picked. The files arrive with their
@@ -394,7 +386,7 @@ async function uploadFolder(req, res) {
   const userId = SessionManager.getLoggedInUserId(req.session)
   const { body } = parseReq(req, uploadFolderSchema)
   const paths = [body.relativePath].flat()
-  const files = req.files
+  const files = req.files ?? []
   const dir = Path.join(
     Settings.path.uploadFolder,
     `folder-${crypto.randomUUID()}`
@@ -409,7 +401,9 @@ async function uploadFolder(req, res) {
     }
     // files and their folders, as the project counts them
     const folders = new Set(
-      segments.flatMap(s => s.slice(0, -1).map((_, i) => s.slice(0, i + 1).join('/')))
+      segments.flatMap(s =>
+        s.slice(0, -1).map((_, i) => s.slice(0, i + 1).join('/'))
+      )
     )
     if (files.length + folders.size > Settings.maxEntitiesPerProject) {
       return res.status(422).json({
@@ -454,7 +448,9 @@ async function uploadFolder(req, res) {
   } finally {
     await fsPromises.rm(dir, { recursive: true, force: true })
     // the uploads not moved (after an error)
-    await Promise.all(files.map(file => fsPromises.rm(file.path, { force: true })))
+    await Promise.all(
+      files.map(file => fsPromises.rm(file.path, { force: true }))
+    )
   }
 }
 

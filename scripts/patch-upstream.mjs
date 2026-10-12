@@ -16,8 +16,8 @@ replace('upstream/services/notifications/app.ts', 'if (import.meta.url === `file
 // These are virtual project-tree paths, shared by history, compile and export.
 replace('upstream/services/web/app/src/Features/Project/ProjectEntityHandler.mjs', "import path from 'node:path'", "import path from 'node:path/posix'")
 const archiveFile='upstream/services/web/app/src/Features/Uploads/ArchiveManager.mjs'
-replace(archiveFile, "import Path from 'node:path'", "import Path from 'node:path'\nimport {resolveResourcePath} from '../../../../../../libraries/desktop-runtime/paths.mjs'")
-replace(archiveFile, '  const dest = `${destination}/${transformedFilename}`\n  if (dest !== Path.normalize(dest)) {', '  const dest = resolveResourcePath(destination, transformedFilename)\n  if (transformedFilename !== Path.posix.normalize(transformedFilename)) {')
+replace(archiveFile, "import Path from 'node:path'", "import Path from 'node:path'\nimport {resolveResourcePath} from '../../../../../../libraries/desktop-runtime/paths.mjs'\nimport SafePath from '../Project/SafePath.mjs'")
+replace(archiveFile, '  const dest = `${destination}/${transformedFilename}`\n  if (dest !== Path.normalize(dest)) {', "  // Desktop: a name Windows can't write (notes: draft.tex) becomes notes_ draft.tex, as\n  // SafePath.clean does elsewhere, instead of failing the write or the import\n  const cleanedFilename = transformedFilename\n    .split('/')\n    .map(SafePath.clean)\n    .join('/')\n  const dest = resolveResourcePath(destination, cleanedFilename)\n  if (transformedFilename !== Path.posix.normalize(transformedFilename)) {")
 const importFile='upstream/services/web/app/src/Features/Uploads/FileSystemImportManager.mjs'
 replace(importFile, "Path.join('/', name)", "Path.posix.join('/', name)")
 replace(importFile, "Path.join('/', Path.relative(dirPath, filePath))", "Path.posix.join('/', Path.relative(dirPath, filePath).split(Path.sep).join('/'))")
