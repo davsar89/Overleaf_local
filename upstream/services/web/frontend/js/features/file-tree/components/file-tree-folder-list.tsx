@@ -2,13 +2,12 @@ import classNames from 'classnames'
 
 import FileTreeDoc from './file-tree-doc'
 import FileTreeFolder from './file-tree-folder'
-import { fileCollator } from '../util/file-collator'
+import { sortedEntries } from '../util/sorted-entries'
+import { useFileTreeSort } from '../contexts/file-tree-sort'
 import { Folder } from '../../../../../types/folder'
 import { Doc } from '../../../../../types/doc'
 import { FileRef } from '../../../../../types/file-ref'
 import { ConnectDropTarget } from 'react-dnd'
-
-type ExtendedFileRef = FileRef & { isFile: true }
 
 function FileTreeFolderList({
   folders,
@@ -27,8 +26,7 @@ function FileTreeFolderList({
   children?: React.ReactNode
   dataTestId?: string
 }) {
-  files = files.map(file => ({ ...file, isFile: true }))
-  const docsAndFiles: (Doc | ExtendedFileRef)[] = [...docs, ...files]
+  const sort = useFileTreeSort()
 
   return (
     <ul
@@ -42,43 +40,35 @@ function FileTreeFolderList({
       data-testid={dataTestId}
     >
       <div className="file-tree-folder-list-inner">
-        {folders.sort(compareFunction).map(folder => {
-          return (
-            <FileTreeFolder
-              key={folder._id}
-              name={folder.name}
-              id={folder._id}
-              folders={folder.folders}
-              docs={folder.docs}
-              files={folder.fileRefs}
-            />
-          )
-        })}
-        {docsAndFiles.sort(compareFunction).map(doc => {
-          if ('isFile' in doc) {
-            return (
+        {sortedEntries({ folders, docs, fileRefs: files }, sort).map(
+          ({ kind, entity }) =>
+            kind === 'folder' ? (
+              <FileTreeFolder
+                key={entity._id}
+                name={entity.name}
+                id={entity._id}
+                folders={entity.folders}
+                docs={entity.docs}
+                files={entity.fileRefs}
+              />
+            ) : (
               <FileTreeDoc
-                key={doc._id}
-                name={doc.name}
-                id={doc._id}
-                isFile={doc.isFile}
+                key={entity._id}
+                name={entity.name}
+                id={entity._id}
+                isFile={kind === 'file'}
                 isLinkedFile={
-                  doc.linkedFileData && !!doc.linkedFileData.provider
+                  kind === 'file' &&
+                  entity.linkedFileData &&
+                  !!entity.linkedFileData.provider
                 }
               />
             )
-          }
-
-          return <FileTreeDoc key={doc._id} name={doc.name} id={doc._id} />
-        })}
+        )}
         {children}
       </div>
     </ul>
   )
-}
-
-function compareFunction(one: { name: string }, two: { name: string }) {
-  return fileCollator.compare(one.name, two.name)
 }
 
 export default FileTreeFolderList

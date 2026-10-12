@@ -152,6 +152,17 @@ function WelcomeMessageCreateNewProjectDropdown({
             {t('existing_folder')}
           </OLDropdownItem>
         </li>
+        <li role="none">
+          <OLDropdownItem
+            as="button"
+            onClick={e =>
+              handleDropdownItemClick(e, 'import_from_git', 'import-from-git')
+            }
+            tabIndex={-1}
+          >
+            {t('git_repository')}
+          </OLDropdownItem>
+        </li>
         {docxImportEnabled && (
           <li role="none">
             <OLDropdownItem

@@ -44,18 +44,23 @@ async function createProjectFromZipArchive(ownerId, defaultName, zipPath) {
 /**
  * A new project from the files in a directory (an extracted zip, an uploaded folder). The
  * zip import names it after the main document's \title; a folder keeps its own name
- * (useTitle: false) and must hold a .tex file to compile (requireTex). The directory is
- * left for the caller to remove.
+ * (useTitle: false) and must hold a .tex file to compile (requireTex). A Git import keeps a lone
+ * top-level folder (stripTopLevel: false: paths stay those of the repository) and passes commit
+ * times (mtimes) for the main document guess. The directory is left for the caller to remove.
  */
 async function createProjectFromDirectory(
   ownerId,
   defaultName,
   contentsPath,
-  { useTitle = true, requireTex = false } = {}
+  { useTitle = true, requireTex = false, stripTopLevel = true, mtimes } = {}
 ) {
+  const dir = stripTopLevel
+    ? await ArchiveManager.promises.findTopLevelDirectory(contentsPath)
+    : contentsPath
   const { path, content } =
     await ProjectRootDocManager.promises.findRootDocFileFromDirectory(
-      contentsPath
+      dir,
+      mtimes
     )
   if (requireTex && !path) {
     throw new NoTexFileError()
@@ -70,7 +75,7 @@ async function createProjectFromDirectory(
     uniqueName
   )
   try {
-    await _initializeProjectWithZipContents(ownerId, project, contentsPath)
+    await _initializeProjectWithZipContents(ownerId, project, dir, false)
 
     if (path) {
       await ProjectRootDocManager.promises.setRootDocFromName(project._id, path)
@@ -162,10 +167,12 @@ async function _generateUniqueName(ownerId, originalName) {
 async function _initializeProjectWithZipContents(
   ownerId,
   project,
-  contentsPath
+  contentsPath,
+  stripTopLevel = true
 ) {
-  const topLevelDir =
-    await ArchiveManager.promises.findTopLevelDirectory(contentsPath)
+  const topLevelDir = stripTopLevel
+    ? await ArchiveManager.promises.findTopLevelDirectory(contentsPath)
+    : contentsPath
   const importEntries =
     await FileSystemImportManager.promises.importDir(topLevelDir)
   const { fileEntries, docEntries } = await _createEntriesFromImports(

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Installs the .deb with apt in clean Ubuntu containers (22.04 and 24.04 by default) and
 # checks the installed app as a normal user: the services start from /opt, the HTTP check
-# passes (compile, SyncTeX, history, latexindent, template switch) and every TeX check
-# passes from the install path with its spaces. Then, over the installed copy: the same
+# passes (compile, SyncTeX, history, latexindent, template switch), Git sync works with the
+# system git, and every TeX check passes from the install path with its spaces. Then, over
+# the installed copy: the same
 # version is refused unless confirmed, an update installs and keeps the projects, a
 # downgrade is refused, and nothing is replaced while the app runs. Last, the Electron
 # window opens the editor (Xvfb; screenshot in dist/). Run scripts/build-deb.sh first.
@@ -33,6 +34,8 @@ start
 # As root, like the TeX check below: it saves receipts next to the scripts, inside /opt.
 result=$("$node" "$server/scripts/check.mjs" | tail -1); echo "$result"
 project=$(echo "$result" | sed 's/.*"projectId":"\([0-9a-f]*\)".*/\1/')
+# As the app's user: its repositories are in that user's private temp folders.
+user "$node" "$server/scripts/check-git.mjs" | sed 's/^/  /'
 user "$node" "$server/scripts/stop.mjs" | tail -1
 # As root: the TeX check writes its documents next to the scripts, inside /opt.
 "$node" "$server/scripts/check-tex.mjs" | sed 's/^/  /'

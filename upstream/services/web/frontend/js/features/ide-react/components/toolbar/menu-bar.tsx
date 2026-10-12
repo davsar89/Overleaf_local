@@ -21,6 +21,7 @@ import useIsNetworkStalled from '@/features/ide-react/hooks/use-is-network-stall
 import WordCountModal from '@/features/word-count-modal/components/word-count-modal'
 import JournalTemplateModal from '@/features/journal-tools/components/journal-template-modal'
 import PublicationUnitsModal from '@/features/journal-tools/components/publication-units-modal'
+import { GitCommands } from '@/features/git-sync/components/git-commands'
 import { isSplitTestEnabled } from '@/utils/splitTestUtils'
 import { useDetachCompileContext as useCompileContext } from '@/shared/context/detach-compile-context'
 import { useProjectSettingsContext } from '@/features/ide-settings/context/project-settings-context'
@@ -114,7 +115,10 @@ export const ToolbarMenuBar = () => {
         id: 'file-file-tree',
         children: ['new_file', 'new_folder', 'upload_file', 'copy_project'],
       },
-      { id: 'file-tools', children: ['show_version_history', 'word_count'] },
+      {
+        id: 'file-tools',
+        children: ['show_version_history', 'word_count', 'show_project_folder'],
+      },
       { id: 'submit', children: ['submit-project', 'manage-template'] },
       {
         id: 'file-download',
@@ -233,6 +237,7 @@ export const ToolbarMenuBar = () => {
         id: 'tools-journal',
         children: ['journal_template', 'publication_units'],
       },
+      { id: 'tools-git', children: ['git_sync', 'git_settings', 'git_setup'] },
     ],
     []
   )
@@ -403,6 +408,7 @@ export const ToolbarMenuBar = () => {
         show={showPublicationUnitsModal}
         handleHide={() => setShowPublicationUnitsModal(false)}
       />
+      <GitCommands />
       <EditorCloneProjectModalWrapper
         show={showCloneProjectModal}
         handleHide={() => setShowCloneProjectModal(false)}

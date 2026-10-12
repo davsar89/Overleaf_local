@@ -128,6 +128,7 @@ function _detectEncoding(bytes) {
 export default {
   shouldIgnore,
   isEditable,
+  detectEncoding: _detectEncoding, // desktop: Git sync decodes files as the import does
   getType: callbackify(getType),
   isDirectory: callbackify(isDirectory),
   promises: {

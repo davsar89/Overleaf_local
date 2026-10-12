@@ -10,6 +10,9 @@
 //   main.tex open; right-click > Set as main document moves the mark back;
 //   Publication units estimates PU; the window title names no online editor;
 // - New project > Existing folder imports a folder without .git and build files;
+// - the file tree starts in Auto order (main document first) and its sort menu switches to Name;
+// - Git: New project > Git repository clones and opens; Tools > Sync with Git… shows the edit and
+//   Enter pushes it; Existing folder on a Git folder opens it linked;
 // - Insert figure > Upload from computer saves 50% growth.png as 50_ growth.png.
 // Start the dev server first (node scripts/start.mjs --dev), then run:
 //   npx electron scripts/check-editor-ui.mjs
@@ -17,7 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {fileURLToPath} from 'node:url'
+import {fileURLToPath,pathToFileURL} from 'node:url'
 import {app,BrowserWindow} from 'electron'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 const base=process.env.OVERLEAF_CHECK_URL||'http://localhost:8784'
@@ -299,6 +302,83 @@ async function checkOpenFolder(){
   pass('the folder became a project, without .git and build files')
 }
 
+// File tree order (in the folder project): Auto, the default, puts the main document first, then sec/
+// which holds the file it \inputs; Name puts folders first. Chosen from the sort menu with the mouse.
+async function checkFileTreeSort(){
+  await js(`localStorage.removeItem('file-tree.sort')`);await win.loadURL(await js('location.href'))
+  const top=`[...document.querySelectorAll('[data-testid=file-tree-list-root] > .file-tree-folder-list-inner > li[role=treeitem]')].map(li=>li.getAttribute('aria-label')).join(',')`
+  await until('the Auto order',`${top}==='main.tex,sec'`,30000)
+  pass('the file tree starts in Auto order: main.tex, then sec/ (it holds the file main.tex includes)')
+  await clickText('#file-tree-sort-toggle','')
+  await clickText('.dropdown-menu.show .dropdown-item','Name')
+  await until('the Name order',`${top}==='sec,main.tex'`,5000)
+  await clickText('#file-tree-sort-toggle','')
+  await clickText('.dropdown-menu.show .dropdown-item','Auto')
+  await until('the Auto order again',`${top}==='main.tex,sec'`,5000)
+  pass('the sort menu switches to Name (folders first) and back to Auto')
+}
+
+// Git, through the UI: New project > Git repository clones a repository (file://) and opens it; an
+// edit shows in Tools > Sync with Git…, whose Sync button has the focus (Enter syncs) and pushes it;
+// the toolbar has a Sync button and File a Show project folder item; New project > Existing folder
+// on a Git folder offers Open linked.
+async function checkGit(){
+  // the check's own folders: a new one each run (the previous run's project is still linked to its
+  // folder); older ones go once Windows lets go of them (the last window, a virus scan)
+  try{fs.rmSync(path.join(output,'git-ui'),{recursive:true,force:true})}catch{}
+  const dir=path.join(output,'git-ui',String(Date.now()));fs.mkdirSync(dir,{recursive:true})
+  const git=(cwd,...args)=>{const r=spawnSync('git',['-c','user.name=UI check','-c','user.email=ui@example.org','-c','init.defaultBranch=main',...args],{cwd,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim()}
+  const main='\\documentclass{article}\n\\begin{document}\nA plain check line.\n\\end{document}\n'
+  const source=path.join(dir,'source'),bare=path.join(dir,'paper.git')
+  fs.mkdirSync(source);fs.writeFileSync(path.join(source,'main.tex'),main);git(source,'init','-q');git(source,'add','-A');git(source,'commit','-qm','Start')
+  git(dir,'clone','-q','--bare',source,bare)
+  const projectId=async()=>{
+    for(const deadline=Date.now()+120000;Date.now()<deadline;await sleep(250)){try{const id=await js(`location.pathname.match(/^\\/project\\/([0-9a-f]{24})$/)?.[1]`);if(id)return id}catch{}} // navigating
+    throw new Error('no project opened; the dialog shows: '+await js(`document.querySelector('.modal')?.textContent`))
+  }
+
+  await win.loadURL(base+'/project')
+  await clickText('button','New project');await clickText('.dropdown-item','Git repository')
+  await until('the clone dialog',`document.activeElement?.id==='git-clone-url'`,10000)
+  // Enter as typed: its char event is what submits a form
+  const enter=()=>{for(const type of ['keyDown','char','keyUp'])win.webContents.sendInputEvent({type,keyCode:type==='char'?'\r':'Enter'})}
+  win.webContents.insertText(pathToFileURL(bare).href)
+  await until('the URL typed',`document.querySelector('#git-clone-url').value.startsWith('file:')`,5000)
+  enter()
+  const cloned=await projectId()
+  pass('New project → Git repository clones the repository and opens it as a project')
+
+  await until('the toolbar Sync button',`!!document.querySelector('button[aria-label="Sync with Git…"]')`,30000)
+  // words the spell checker knows: a marked word splits the line's text
+  const line=await textPoint('.cm-content *','A plain check line');mouse(line.x,line.y);key('End')
+  win.webContents.insertText(' Edited in the UI.')
+  // the editor sends its edits a moment later: wait until the server has them
+  await until('the edit on the server',`fetch('/project/${cloned}/git?summary=1').then(r=>r.json()).then(i=>i.changes.length===1)`,30000)
+  await clickText('.ide-redesign-toolbar-menu-bar button','Tools');await clickText('.dropdown-menu.show .dropdown-item','Sync with Git…')
+  await until('the summary',`document.querySelector('#git-sync-modal')?.textContent.includes('main.tex')&&document.activeElement?.textContent==='Sync'`,30000)
+  assert.equal(await js(`document.querySelector('#git-commit-message').value`),'Edit main.tex')
+  enter()
+  await until('the sync result',`/Committed 1 file · pushed to origin\\/main/.test(document.querySelector('#git-sync-modal')?.textContent)`,60000)
+  assert.match(git(bare,'show','main:main.tex'),/A plain check line\. Edited in the UI\./)
+  await clickText('#git-sync-modal button','Close')
+  pass('Tools → Sync with Git… lists the edit with a commit message; Enter syncs and pushes it')
+  await clickText('.ide-redesign-toolbar-menu-bar button','File')
+  await until('Show project folder in File',`[...document.querySelectorAll('.dropdown-menu.show .dropdown-item')].some(e=>e.textContent.includes('Show project folder'))`,5000)
+  key('Escape')
+
+  const folder=path.join(dir,'Linked thesis')
+  fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'main.tex'),main);git(folder,'init','-q');git(folder,'add','-A');git(folder,'commit','-qm','Start')
+  await win.loadURL(base+'/project')
+  await clickText('button','New project');await clickText('.dropdown-item','Existing folder')
+  await until('the folder dialog',`!!document.querySelector('#upload-folder-modal input[type=file]')`,10000)
+  await setFiles('#upload-folder-modal input[type=file]',[folder])
+  await clickText('#upload-folder-modal button','Open linked',15000)
+  const linked=await projectId()
+  const info=await js(`fetch('/project/${linked}/git').then(r=>r.json())`)
+  assert.equal(info.linked,true);assert.equal(path.resolve(info.folder),path.resolve(folder))
+  pass('New project → Existing folder on a Git folder offers Open linked, and the project syncs with that folder')
+}
+
 // Insert figure → Upload from computer: "50% growth.png" is saved and inserted as "50_ growth.png",
 // since a % would comment out the rest of \includegraphics.
 async function checkFigureName(){
@@ -312,18 +392,36 @@ async function checkFigureName(){
   await clickText('.modal-footer button','Insert figure')
   await until('the inserted figure',`${editorText}.includes('{50_ growth.png}')`,30000)
   pass('an uploaded figure named "50% growth.png" is inserted as 50_ growth.png')
+  // Last modified, from history's per-change times: main.tex (the figure was just inserted into it),
+  // then the figure (uploaded a moment before), ..., pages.pdf (untouched since the import). First
+  // wait until the server has the editor's last edit, which may still be on its way.
+  await until('the server to have the edit',`(async()=>{
+    const doc=window.overleaf.unstable.store.get('editor.open_doc_id')
+    const {modified}=await (await fetch(location.pathname+'/file-tree-order')).json()
+    return Object.entries(modified).every(([id,time])=>id===doc||time<modified[doc])
+  })()`,30000)
+  const top=`[...document.querySelectorAll('[data-testid=file-tree-list-root] > .file-tree-folder-list-inner > li[role=treeitem]')].map(li=>li.getAttribute('aria-label'))`
+  await clickText('#file-tree-sort-toggle','')
+  await clickText('.dropdown-menu.show .dropdown-item','Last modified')
+  await until('the Last modified order',`(t=>t[0]==='main.tex'&&t[1]==='50_ growth.png'&&t.at(-1)==='pages.pdf')(${top})`,10000)
+    .catch(async error=>{throw new Error(`${error.message}; the tree shows ${await js(`${top}.join(', ')`)}`)})
+  await clickText('#file-tree-sort-toggle','')
+  await clickText('.dropdown-menu.show .dropdown-item','Auto')
+  pass('Last modified: main.tex (just edited), then the figure, ..., pages.pdf (untouched) last')
 }
 
 app.whenReady().then(async()=>{
   let code=0
   try{
     // Looks like the app: its icon, and the native menu bar hidden (Alt shows it).
-    win=new BrowserWindow({width:1600,height:1000,show:true,icon:path.join(root,'config/app.ico'),autoHideMenuBar:true,webPreferences:{backgroundThrottling:false}})
+    win=new BrowserWindow({width:1600,height:1000,show:true,icon:path.join(root,'config/app.ico'),autoHideMenuBar:true,webPreferences:{backgroundThrottling:false,preload:path.join(root,'desktop-preload.cjs')}})
     win.webContents.on('console-message',event=>{if(event.level==='error')console.error('[page] '+event.message)})
     win.webContents.session.webRequest.onCompleted({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request: ${details.statusCode}`))
     win.webContents.session.webRequest.onErrorOccurred({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request failed: ${details.error}`))
     await win.loadURL(base+'/project');console.log('… opened the project list')
     await checkOpenFolder()
+    await checkFileTreeSort()
+    await checkGit()
     const b64=prepareProject().toString('base64')
     const created=await js(`(async()=>{
       const bytes=Uint8Array.from(atob(${JSON.stringify(b64)}),c=>c.charCodeAt(0))

@@ -173,6 +173,8 @@ const settings = {
     clsiCacheDir: Path.join(DATA_DIR, 'cache'),
     // Where to write the output files to disk after running LaTeX
     outputDir: Path.join(DATA_DIR, 'output'),
+    // Desktop: Git link state per project, and the repositories the app owns (GitSync)
+    gitSyncDir: Path.join(DATA_DIR, 'git'),
   },
 
   // Server Config

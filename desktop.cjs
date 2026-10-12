@@ -16,7 +16,7 @@ app.whenReady().then(() => {
   const config = require(path.join(root,'config/runtime.json')), runtime = {...config,...config[process.platform]}
   Menu.setApplicationMenu(null)
   // The editor has its own menu bar; Alt shows this one (browser, logs), and its shortcuts work while hidden.
-  window = new BrowserWindow({width:1450,height:980,title:'Local Overleaf Desktop',backgroundColor:'#f4f5f6',autoHideMenuBar:true,icon:path.join(root,process.platform==='win32'?'config/app.ico':'config/app.png'),webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}})
+  window = new BrowserWindow({width:1450,height:980,title:'Local Overleaf Desktop',backgroundColor:'#f4f5f6',autoHideMenuBar:true,icon:path.join(root,process.platform==='win32'?'config/app.ico':'config/app.png'),webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,preload:path.join(__dirname,'desktop-preload.cjs')}})
   window.on('close', event => {
     if (!server || server.exitCode !== null) return
     event.preventDefault()

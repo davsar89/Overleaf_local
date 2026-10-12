@@ -21,9 +21,12 @@ import usePersistedState from '../../../shared/hooks/use-persisted-state'
 import usePreviousValue from '../../../shared/hooks/use-previous-value'
 import { useFileTreeMainContext } from '@/features/file-tree/contexts/file-tree-main'
 import { FindResult } from '@/features/file-tree/util/path'
-import { fileCollator } from '@/features/file-tree/util/file-collator'
+import {
+  FileTreeSort,
+  sortedEntries,
+} from '@/features/file-tree/util/sorted-entries'
+import { useFileTreeSort } from '@/features/file-tree/contexts/file-tree-sort'
 import { Folder } from '../../../../../types/folder'
-import { FileTreeEntity } from '../../../../../types/file-tree-entity'
 import { isMac } from '@/shared/utils/os'
 import useEventListener from '@/shared/hooks/use-event-listener'
 import useIsNetworkStalled from '@/features/ide-react/hooks/use-is-network-stalled'
@@ -254,6 +257,7 @@ export function useSelectableEntity(id: string, type: string) {
   const { view, setView } = useLayoutContext()
   const { setContextMenuCoords } = useFileTreeMainContext()
   const { fileTreeData } = useFileTreeData()
+  const sort = useFileTreeSort()
   const isDisabledDueToNetworkStall = useIsNetworkStalled()
   const {
     selectedEntityIds,
@@ -275,7 +279,7 @@ export function useSelectableEntity(id: string, type: string) {
 
       let started = false
 
-      for (const itemId of sortedItems(fileTreeData)) {
+      for (const itemId of sortedItems(fileTreeData, sort)) {
         if (itemId === id) {
           selected.push(itemId)
           if (started) {
@@ -298,7 +302,7 @@ export function useSelectableEntity(id: string, type: string) {
 
       return selected
     },
-    [fileTreeData, selectedEntityIds]
+    [fileTreeData, selectedEntityIds, sort]
   )
 
   const chooseView = useCallback(() => {
@@ -433,21 +437,11 @@ export function useFileTreeSelectable() {
   return context
 }
 
-const alphabetical = (a: FileTreeEntity, b: FileTreeEntity) =>
-  fileCollator.compare(a.name, b.name)
-
-function* sortedItems(folder: Folder): Generator<string> {
+// the display order (FileTreeFolderList), so a shift-click range is what the user sees
+function* sortedItems(folder: Folder, sort: FileTreeSort): Generator<string> {
   yield folder._id
-
-  const folders = [...folder.folders].sort(alphabetical)
-  for (const subfolder of folders) {
-    for (const id of sortedItems(subfolder)) {
-      yield id
-    }
-  }
-
-  const files = [...folder.docs, ...folder.fileRefs].sort(alphabetical)
-  for (const file of files) {
-    yield file._id
+  for (const { kind, entity } of sortedEntries(folder, sort)) {
+    if (kind === 'folder') yield* sortedItems(entity, sort)
+    else yield entity._id
   }
 }

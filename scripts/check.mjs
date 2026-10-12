@@ -180,8 +180,11 @@ await unzip(versionZip,'after.tex');await assert.rejects(unzip(versionZip,'gone/
 const loop=await importZip('Stop check',{'main.tex':'\\documentclass{article}\n\\begin{document}\n\\input{chapters/loop}\n\\end{document}\n','chapters/loop.tex':'\\def\\x{\\x}\\x\n'})
 const looping=compile(loop).catch(error=>({status:String(error)}));await pause(4000)
 assert.equal((await request(`/project/${loop}/compile/stop`,{method:'POST',headers:{'x-csrf-token':csrf}})).status,200);assert.equal((await looping).status,'terminated')
-// Zip import: the shallowest main document wins (Windows counted every file at depth 1); a tab in the
-// \title doesn't fail the import; a name Windows forbids is imported cleaned; and such a name is refused.
+// Zip import: the main document is the full document, not a standalone figure or a small formula
+// file at the top (TexStructure.pickRootDoc)
+assert.equal(await rootOf(await importZip('Main document check',{'formula.tex':'\\documentclass{article}\n\\begin{document}\n$E=mc^2$\n\\end{document}\n','paper/ms.tex':'\\documentclass{article}\n\\title{Waves}\n\\begin{document}\n\\maketitle\n\\input{sections/intro}\n'+'Text. '.repeat(1500)+'\n\\end{document}\n','paper/sections/intro.tex':'Intro.\n'})),'paper/ms.tex')
+// A full document at the top beats a standalone figure in a folder (Windows counted every file at
+// depth 1); a tab in the \title doesn't fail the import; a name Windows forbids is imported cleaned; and such a name is refused.
 assert.equal(await rootOf(await importZip('Depth check',{'paper.tex':'\\documentclass{article}\n\\begin{document}\n'+'Text. '.repeat(1500)+'\n\\end{document}\n','figures/plot.tex':'\\documentclass{standalone}\n\\begin{document}x\\end{document}\n'})),'paper.tex')
 assert.match(await nameOf(await importZip('Tab check',{'main.tex':'\\documentclass{article}\n\\title{Tab\tcheck}\n\\begin{document}x\\end{document}\n'})),/^Tab check( \(\d+\))?$/) // (2) on a rerun
 const colon=await importZip('Colon check',{'main.tex':'\\documentclass{article}\n\\begin{document}x\\end{document}\n','notes/draft: v2.tex':'Cleaned.\n'}) // not first: archiver drops a leading "word:" as a drive

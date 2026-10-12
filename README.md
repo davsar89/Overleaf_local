@@ -39,9 +39,12 @@ To format LaTeX, right-click the code or open **Format** and choose **Format doc
 It uses the bundled latexindent with the editor's 4-space indent; nothing is downloaded.
 **New Project > Existing folder** imports a copy of a folder on your computer as a new
 project named after it; the folder itself is not changed. Its `.git` folder and build
-files (`.aux`, `.log`, `.synctex.gz` …) are skipped, the main document is chosen as for
-a ZIP (the shallowest `.tex` file with `\documentclass`, preferring `main.tex`), and the
-folder needs at least one `.tex` file. Uploads have no size limit (the editor's upload,
+files (`.aux`, `.log`, `.synctex.gz` …) are skipped, and the folder needs at least one
+`.tex` file. The main document of a ZIP, folder or Git import is the file that reads as
+the whole document: one with `\documentclass` that no other file includes, preferring a
+title, sections and bibliography, more included files and text, a name like `main` or
+`paper` (not `test`, `figure` or `response`), a shallower folder and a newer date.
+Uploads have no size limit (the editor's upload,
 ZIP and folder imports, History restores, project copies); free disk space is the limit.
 A project holds up to 2000 files and folders, and a text file over 2 MB opens read-only
 but still compiles. File names can't contain `* / \ : ? < > | "`, which Windows forbids,
@@ -54,7 +57,25 @@ replaced by `_`, since they break `\includegraphics`.
 The main document, the one **Recompile** compiles, is semi-bold with a small home icon
 in the file list; right-click another `.tex` file and choose **Set as main document** to
 change it. A compile always uses the main document, even while another file with its
-own `\documentclass` is open.
+own `\documentclass` is open. The file list's sort button orders it **Auto** (the main
+document, the files it includes in reading order, its bibliography and figures, then the
+rest), by **Name** or by **Last modified**.
+**Git:** **New Project > Git repository** clones a repository (HTTPS or SSH, any host).
+**Existing folder** on a folder in a Git repository offers **Open linked**: the project
+stays linked to that folder. **Tools > Set up Git…** gives any other project a repository
+in the app's data folder, with an optional remote. **Sync** (top bar, or **Tools > Sync
+with Git…**) lists the project's changes with a commit message; Enter commits them in the
+folder, merges new commits from the folder and the remote into the project, and pushes.
+Files reach the folder only then. Sync stops on uncommitted changes in the folder, and on
+clashing edits, which **Keep my version** or **Use the remote version** settles (History
+can undo). It never force-pushes or touches files the project doesn't hold (`.gitignore`,
+CI files, other folders of the repository). **Tools > Git settings…** changes the remote,
+tests the connection, switches branch and stops syncing (the folder stays). SSH uses your
+`~/.ssh` setup, then each key there on its own (a passphrase-protected key needs
+ssh-agent); HTTPS uses your Git credential manager. The app stores no passwords or tokens.
+A changed file over 100 MB, or over 1000 MB of project files, is refused. Git must be
+installed (Windows: Git for Windows). **File > Show project folder** opens the linked
+folder, or for a project without Git its compile folder, where edits are not saved.
 **Tools > Change template** switches the main document between a standard article and
 the AGU journal template (`agujournal2019`), or between AGU journals. The original stays
 as it is: the result goes to a file next to it named for the template (`main.tex` →
@@ -107,8 +128,8 @@ programs (for example Python/Pygments, R, Pandoc or Inkscape) are not covered.
 `dist/local-overleaf-desktop_<version>_amd64.deb` (1.5 GB; 2.9 GB installed) runs on Ubuntu
 22.04 and newer (x64).
 Install it with apt, which also installs the few Ubuntu packages it uses (Perl for
-latexmk and latexindent, Ghostscript for EPS figures, poppler-utils, fontconfig and the
-usual Electron libraries):
+latexmk and latexindent, Ghostscript for EPS figures, poppler-utils, fontconfig, git and
+ssh for Git sync, and the usual Electron libraries):
 
 ```bash
 sudo apt install ./local-overleaf-desktop_0.1.1_amd64.deb
@@ -258,6 +279,8 @@ node scripts/check-cancellation.mjs
 node scripts/check-tex.mjs --images-only
 node scripts/check-example.mjs
 npx electron scripts/check-editor-ui.mjs
+node scripts/check-git.mjs
+bash scripts/check-git-ssh.sh   # Docker: SSH keys against a real sshd
 ```
 
 The HTTP check imports a synthetic multi-file project, tests sessions/CSRF and
@@ -274,7 +297,7 @@ refuses one without a `.tex` file, a path outside the folder, a count mismatch a
 names that collide; **Make a copy** copies a project with folders; deleting a folder with
 a file in it reaches History; files in subfolders are not listed as compile output, also
 on an incremental compile; **Stop** ends a compile in a project with a folder; and a ZIP
-import picks the shallowest main document, takes a tab in the `\title` and cleans a name
+import picks the paper over a short `formula.tex` beside it, takes a tab in the `\title` and cleans a name
 Windows forbids. It creates test projects only in the
 active workspace; use the development profile for checks. Receipts and PDFs are
 saved under `.dev-profile/verification`. The TeX check uses paths with spaces and
@@ -300,7 +323,12 @@ drawing at high zoom; the window title; the main document's mark in the file lis
 another file is open, right-click "Set as main document"; and the Tools menu (an AGU
 switch that opens main_agu.tex as the new main document, with no "updated externally"
 popup, and the PU estimate); **New project > Existing folder** with a folder chosen through
-the picker; and **Insert figure** saving "50% growth.png" as "50_ growth.png".
+the picker; the file list's Auto and Name order; Git (clone, Sync with Enter, Open linked);
+and **Insert figure** saving "50% growth.png" as "50_ growth.png".
+The Git check runs on local repositories (no network): clone, Sync both ways, conflicts,
+renames, the 100 MB limit, a refusing hook, a linked subfolder, Set up Git, branch switch
+and unlinking; `check-git-ssh.sh` checks the SSH key search, host keys and a read-only
+account against sshd in a container.
 `npm test` also covers the template converter (with AGU variants, journal-name
 matching and the `_agu` file names) and the PU estimator (agu_pu.py's
 LaTeX tests with their inputs and expected counts), close confirmation and the NSIS same-version guard; the

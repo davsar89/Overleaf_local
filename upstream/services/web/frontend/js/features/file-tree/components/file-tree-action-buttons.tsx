@@ -6,6 +6,7 @@ import React from 'react'
 import { useCommandProvider } from '@/features/ide-react/hooks/use-command-provider'
 import { usePermissionsContext } from '@/features/ide-react/context/permissions-context'
 import FileTreeActionButton from './file-tree-action-button'
+import FileTreeSortButton from './file-tree-sort-button'
 import { useRailContext } from '../../ide-react/context/rail-context'
 import useIsNetworkStalled from '@/features/ide-react/hooks/use-is-network-stalled'
 
@@ -121,6 +122,7 @@ export default function FileTreeActionButtons({
           )}
         </>
       )}
+      {fileTreeExpanded && <FileTreeSortButton />}
       <FileTreeActionButton
         id="close"
         description={t('close')}

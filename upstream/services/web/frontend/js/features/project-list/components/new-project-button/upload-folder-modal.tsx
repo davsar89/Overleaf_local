@@ -11,7 +11,30 @@ import OLButton from '@/shared/components/ol/ol-button'
 import Notification from '@/shared/components/notification'
 import { useFeatureFlag } from '@/shared/context/split-test-context'
 import getMeta from '@/utils/meta'
+import { postJSON } from '@/infrastructure/fetch-json'
 import { isAcceptableFile } from '@/features/file-tree/util/is-acceptable-file'
+import {
+  GitError,
+  GitErrorMessage,
+  runGitJob,
+} from '@/features/git-sync/components/git-shared'
+
+declare global {
+  interface Window {
+    // desktop-preload.cjs, in the desktop app only
+    desktop?: { pathForFile: (file: File) => string }
+  }
+}
+
+// GitSyncManager.folderInfo: the repository holding a chosen folder
+type FolderGit = {
+  prefix: string
+  branch: string
+  busy: boolean
+  remotes: { name: string; url: string }[]
+  uncommitted: number
+  linkedProjectId: string | null
+}
 
 // the main document candidates the server looks for (ProjectRootDocManager)
 const TEX_FILE = /\.(tex|rtex|rnw)$/i
@@ -39,6 +62,14 @@ function UploadFolderModal({
   const request = useRef<XMLHttpRequest | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
+  // a Git folder (desktop app): open it linked, or import a copy of the chosen files
+  const [git, setGit] = useState<{
+    path: string
+    info: FolderGit
+    files: File[]
+  }>()
+  const [linking, setLinking] = useState(false)
+  const [gitError, setGitError] = useState<GitError>()
 
   // closing the dialog cancels an upload
   useEffect(() => () => request.current?.abort(), [])
@@ -113,6 +144,45 @@ function UploadFolderModal({
     [openProject, t]
   )
 
+  // The chosen folder's path: a file's path minus its part below the folder ("<folder>/a/b.tex").
+  // Only the desktop app knows it; elsewhere, and for a plain folder, the files are uploaded.
+  const choose = useCallback(
+    async (files: File[]) => {
+      const file = files[0]
+      const full = file && window.desktop?.pathForFile(file)
+      if (!full) return upload(files)
+      const relative = file.webkitRelativePath
+      const path = full.slice(
+        0,
+        full.length - relative.length + relative.indexOf('/')
+      )
+      const { info } = await postJSON('/project/new/git-folder-info', {
+        body: { path },
+      }).catch(() => ({ info: null }))
+      if (info) setGit({ path, info, files })
+      else upload(files)
+    },
+    [upload]
+  )
+
+  const openLinked = async () => {
+    if (!git) return
+    setLinking(true)
+    setGitError(undefined)
+    try {
+      const { projectId } = await runGitJob<{ projectId: string }>(
+        '/project/new/open-git-folder',
+        { path: git.path }
+      )
+      openProject(projectId)
+    } catch (error) {
+      setGitError(error as GitError)
+      setLinking(false)
+    }
+  }
+  const linkable =
+    git && git.info.branch && !git.info.busy && !git.info.linkedProjectId
+
   return (
     <OLModal
       show
@@ -136,9 +206,43 @@ function UploadFolderModal({
           onChange={event => {
             const files = Array.from(event.target.files ?? [])
             event.target.value = '' // the same folder can be chosen again
-            upload(files)
+            choose(files)
           }}
         />
+        {git && !progress && (
+          <div>
+            <p>
+              <strong>{t('git_repository')}</strong> ·{' '}
+              {git.info.branch
+                ? t('git_branch_x', { branch: git.info.branch })
+                : t('git_error_detached_head')}{' '}
+              ·{' '}
+              {git.info.remotes.length
+                ? git.info.remotes.map(r => `${r.name} ${r.url}`).join(', ')
+                : t('git_no_remote')}
+              {git.info.uncommitted > 0 &&
+                ` · ${t('git_n_uncommitted', { count: git.info.uncommitted })}`}
+            </p>
+            {git.info.busy && <p>{t('git_error_operation_in_progress')}</p>}
+            {git.info.linkedProjectId ? (
+              <p>
+                {t('git_error_already_linked')}{' '}
+                <OLButton
+                  variant="link"
+                  onClick={() => openProject(git.info.linkedProjectId!)}
+                >
+                  {t('open_project')}
+                </OLButton>
+              </p>
+            ) : (
+              <p>{t('git_open_linked_explanation')}</p>
+            )}
+            {git.info.uncommitted > 0 && (
+              <p>{t('git_uncommitted_explanation')}</p>
+            )}
+            {gitError && <GitErrorMessage error={gitError} />}
+          </div>
+        )}
         {error && <Notification type="error" content={error} />}
         {progress && (
           <div aria-live="polite">
@@ -160,13 +264,35 @@ function UploadFolderModal({
         <OLButton variant="secondary" onClick={onHide}>
           {t('cancel')}
         </OLButton>
-        <OLButton
-          variant="primary"
-          disabled={progress !== null}
-          onClick={() => input.current?.click()}
-        >
-          {t('choose_folder')}
-        </OLButton>
+        {git ? (
+          <>
+            <OLButton
+              variant="secondary"
+              disabled={linking}
+              onClick={() => {
+                upload(git.files)
+                setGit(undefined)
+              }}
+            >
+              {t('git_import_copy')}
+            </OLButton>
+            <OLButton
+              variant="primary"
+              disabled={!linkable || linking}
+              onClick={openLinked}
+            >
+              {t('git_open_linked')}
+            </OLButton>
+          </>
+        ) : (
+          <OLButton
+            variant="primary"
+            disabled={progress !== null}
+            onClick={() => input.current?.click()}
+          >
+            {t('choose_folder')}
+          </OLButton>
+        )}
       </OLModalFooter>
     </OLModal>
   )

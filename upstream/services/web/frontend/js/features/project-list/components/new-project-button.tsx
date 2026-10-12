@@ -231,6 +231,18 @@ function NewProjectButton({
                 {t('existing_folder')}
               </OLDropdownItem>
             </li>
+            <li role="none">
+              <OLDropdownItem
+                onClick={e =>
+                  handleModalMenuClick(e, {
+                    modalVariant: 'import_from_git',
+                    dropdownMenuEvent: 'import-from-git',
+                  })
+                }
+              >
+                {t('git_repository')}
+              </OLDropdownItem>
+            </li>
             {docxImportEnabled && (
               <li role="none">
                 <OLDropdownItem

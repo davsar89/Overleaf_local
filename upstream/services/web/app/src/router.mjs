@@ -28,6 +28,8 @@ import CompileManager from './Features/Compile/CompileManager.mjs'
 import CompileController from './Features/Compile/CompileController.mjs'
 import LatexIndentController from './Features/LatexIndent/LatexIndentController.mjs'
 import JournalTemplateController from './Features/JournalTemplates/JournalTemplateController.mjs'
+import FileTreeOrderController from './Features/Project/FileTreeOrderController.mjs'
+import GitSyncController from './Features/GitSync/GitSyncController.mjs'
 import HealthCheckController from './Features/HealthCheck/HealthCheckController.mjs'
 import ProjectDownloadsController from './Features/Downloads/ProjectDownloadsController.mjs'
 import FileStoreController from './Features/FileStore/FileStoreController.mjs'
@@ -715,6 +717,47 @@ async function initialize(webRouter, privateApiRouter, publicApiRouter) {
     AsyncLocalStorage.middleware,
     AuthorizationMiddleware.ensureUserCanReadProject,
     LatexIndentController.format
+  )
+  webRouter.get(
+    '/project/:Project_id/file-tree-order',
+    AuthorizationMiddleware.ensureUserCanReadProject,
+    FileTreeOrderController.getFileTreeOrder
+  )
+  // Desktop: Git sync (GitSyncController) and Show project folder
+  webRouter.post(
+    '/project/new/git-clone',
+    AuthenticationController.requireLogin(),
+    GitSyncController.clone
+  )
+  webRouter.post(
+    '/project/new/git-folder-info',
+    AuthenticationController.requireLogin(),
+    GitSyncController.folderInfo
+  )
+  webRouter.post(
+    '/project/new/open-git-folder',
+    AuthenticationController.requireLogin(),
+    GitSyncController.openLinked
+  )
+  webRouter.get(
+    '/git/job/:id',
+    AuthenticationController.requireLogin(),
+    GitSyncController.getJob
+  )
+  webRouter.get(
+    '/project/:Project_id/git',
+    AuthorizationMiddleware.ensureUserCanReadProject,
+    GitSyncController.getInfo
+  )
+  webRouter.post(
+    '/project/:Project_id/git/:action',
+    AuthorizationMiddleware.ensureUserCanWriteProjectContent,
+    GitSyncController.action
+  )
+  webRouter.post(
+    '/project/:Project_id/show-folder',
+    AuthorizationMiddleware.ensureUserCanReadProject,
+    GitSyncController.showFolder
   )
   webRouter.get(
     '/project/:Project_id/journal-template',

@@ -36,7 +36,11 @@ const texbin = path.join(tex,win ? 'texmfs/install/miktex/bin/x64' : 'bin/x86_64
 const texPreparing=path.join(profile,'tex-preparing')
 const texNeedsPrepare=win&&(fs.existsSync(texPreparing)||!fs.existsSync(texbin))
 const forward = p => p.replaceAll('\\','/')
+// Git sync runs the system git, found here since PATH below is replaced (Windows: Git for Windows'
+// cmd\git.exe, which brings its own ssh). None: the Git dialogs say how to install it.
+const git = (win?[process.env.ProgramFiles,process.env.LOCALAPPDATA&&path.join(process.env.LOCALAPPDATA,'Programs')].filter(Boolean).map(d=>path.join(d,'Git/cmd/git.exe')).concat((process.env.PATH||'').split(';').map(d=>path.join(d,'git.exe'))):['/usr/bin/git','/usr/local/bin/git']).find(p=>fs.existsSync(p))||''
 const env = {...process.env, NODE_ENV:'production', OVERLEAF_CONFIG:path.join(root,'config/overleaf.cjs'),
+  OVERLEAF_DESKTOP_GIT:git,
   OVERLEAF_DESKTOP_WATCH:process.argv.includes('--watch')?'1':'0',
   OVERLEAF_SOURCE:upstream, OVERLEAF_DESKTOP_PROFILE:profile, OVERLEAF_INTERNAL_HOST:host,
   WEB_API_PORT:String(runtime.webPort),

@@ -9,6 +9,7 @@ import { Tag } from '../../../../../../app/src/Features/Tags/types'
 
 const UploadProjectModal = lazy(() => import('./upload-project-modal'))
 const UploadFolderModal = lazy(() => import('./upload-folder-modal'))
+const GitCloneModal = lazy(() => import('./git-clone-modal'))
 const ImportDocumentModal = lazy(() => import('./import-document-modal'))
 
 export type NewProjectButtonModalVariant =
@@ -16,6 +17,7 @@ export type NewProjectButtonModalVariant =
   | 'example_project'
   | 'upload_project'
   | 'upload_folder'
+  | 'import_from_git'
   | 'import_from_github'
   | 'import_docx'
   | 'import_markdown'
@@ -66,6 +68,12 @@ function NewProjectButtonModal({
       return (
         <Suspense fallback={<FullSizeLoadingSpinner delay={500} />}>
           <UploadFolderModal onHide={onHide} openProject={openProject} />
+        </Suspense>
+      )
+    case 'import_from_git':
+      return (
+        <Suspense fallback={<FullSizeLoadingSpinner delay={500} />}>
+          <GitCloneModal onHide={onHide} openProject={openProject} />
         </Suspense>
       )
     case 'import_docx':
