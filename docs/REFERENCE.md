@@ -325,9 +325,9 @@ keyboard:
 - **Insert figure** saving "50% growth.png" as "50_ growth.png";
 - saves screenshots of each Git dialog and menu as `ui-*.png`.
 
-**`node scripts/check-git.mjs`** on local repositories (no network): clone, Sync both ways,
-the background check, conflicts, renames, the 100 MB limit, a refusing hook, a linked
-subfolder, Set up Git, branch switch and unlinking.
+**`node scripts/check-git.mjs`** on local repositories (no network): clone, a moved
+workspace, Sync both ways, the background check, conflicts, renames, the 100 MB limit, a
+refusing hook, a linked subfolder, Set up Git, branch switch and unlinking.
 **`bash scripts/check-git-ssh.sh`** checks the SSH key search, host keys and a read-only
 account against an SSH server in a container.
 
