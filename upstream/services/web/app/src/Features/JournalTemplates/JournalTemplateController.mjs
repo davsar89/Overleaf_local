@@ -24,6 +24,7 @@ import DocumentUpdaterHandler from '../DocumentUpdater/DocumentUpdaterHandler.mj
 /** @type {any} */
 import EditorController from '../Editor/EditorController.mjs'
 import Errors from '../Errors/Errors.js'
+import CompileManager from '../Compile/CompileManager.mjs'
 import {
   AGU_JOURNALS,
   TEMPLATES,
@@ -61,7 +62,7 @@ const switchSchema = z.object({
   params: z.object({ Project_id: zz.objectId() }),
   body: z
     .object({
-      template: z.enum(['article', 'agu']),
+      template: z.enum(['article', 'agu', 'gmd', 'acp']),
       journal: z
         .string()
         .refine(journal => AGU_JOURNALS.includes(journal))
@@ -94,7 +95,11 @@ async function getRootDoc(projectId) {
     -1
   )
   // History paths have no leading slash
-  return { id: project.rootDoc_id, path: path.slice(1), text: lines.join('\n') }
+  return {
+    id: project.rootDoc_id,
+    path: path.slice(1),
+    text: lines.join('\n'),
+  }
 }
 
 /**
@@ -133,6 +138,7 @@ function labelPath(/** @type {Label} */ label) {
 
 /** @param {ReturnType<typeof detectTemplate>} detected */
 function describe({ template, documentClass, journal }) {
+  if (template === 'gmd' || template === 'acp') return TEMPLATES[template].name
   if (template === 'agu') {
     const notes = [
       journal,
@@ -172,7 +178,7 @@ async function findEntity(projectId, path) {
  * next to main.tex, or the document itself when that is it already.
  * @param {string} projectId
  * @param {{id: string, path: string}} doc
- * @param {'agu'|'article'} template
+ * @param {'agu'|'article'|'gmd'|'acp'} template
  */
 async function findTarget(projectId, doc, template) {
   const path = templateFileName(doc.path, template)
@@ -200,7 +206,12 @@ async function getState(req, res) {
   /** @type {Record<string, {path: string, exists: boolean, inPlace: boolean}>} */
   const targets = {}
   if (doc) {
-    for (const template of /** @type {const} */ (['agu', 'article'])) {
+    for (const template of /** @type {const} */ ([
+      'agu',
+      'article',
+      'gmd',
+      'acp',
+    ])) {
       const { path, entity, inPlace } = await findTarget(
         projectId,
         doc,
@@ -210,12 +221,28 @@ async function getState(req, res) {
     }
   }
   let corrections = null
-  if (doc && current?.template === 'agu' && current.journal) {
+  let warnings = []
+  if (
+    doc &&
+    current?.template &&
+    (current.template !== 'agu' || current.journal)
+  ) {
     try {
-      corrections = convertDocument(doc.text, {
-        template: 'agu',
-        journal: current.journal,
-      }).changes
+      const result = convertDocument(doc.text, {
+        template: current.template,
+        journal: current.journal ?? undefined,
+      })
+      corrections = result.changes
+      warnings = result.warnings
+      for (const name of TEMPLATES[current.template].files) {
+        if (
+          !(await findEntity(
+            projectId,
+            Path.posix.join('/', Path.posix.dirname(doc.path), name)
+          ))
+        )
+          corrections.push(`Add missing ${name}`)
+      }
     } catch (err) {
       if (!(err instanceof TemplateError)) throw err
     }
@@ -225,6 +252,7 @@ async function getState(req, res) {
     current,
     targets: doc ? targets : null,
     corrections,
+    warnings,
     journals: AGU_JOURNALS,
     lastChange: formatLabel(labels[0]),
   })
@@ -254,23 +282,31 @@ async function switchTemplate(req, res) {
     }
     throw err
   }
-  if (result.text === doc.text) {
-    return res.json({ unchanged: true, changes: [], warnings: [] })
-  }
-  const { path, entity, inPlace } = await findTarget(
-    projectId,
-    doc,
-    body.template
-  )
+  const unchangedText = result.text === doc.text
+  const { path, entity, inPlace } = unchangedText
+    ? {
+        path: doc.path,
+        entity: { id: doc.id.toString(), type: 'doc' },
+        inPlace: true,
+      }
+    : await findTarget(projectId, doc, body.template)
   if (entity && entity.type !== 'doc') {
     return res.status(409).json({
       message: `The project already has a ${entity.type === 'file' ? 'file' : 'folder'} named ${path}; rename it, then switch again.`,
     })
   }
 
+  // Bibliography aux files from another class can fail before BibTeX gets a
+  // chance to rebuild them (apacite versus natbib). Use the existing clean path.
+  if (!unchangedText)
+    await CompileManager.promises.deleteAuxFiles(
+      projectId,
+      settings.disablePerUserCompiles ? null : userId
+    )
+
   // The revert point comes first: if it cannot be made, nothing changes.
   // /version processes the queued updates, so it includes the latest edits.
-  if (entity) {
+  if (entity && !unchangedText) {
     const historyUrl = `${settings.apis.project_history.url}/project/${projectId}`
     const { version } = await fetchJson(`${historyUrl}/version`)
     const [from, to] = [doc.text, result.text].map(text =>
@@ -299,7 +335,13 @@ async function switchTemplate(req, res) {
       continue
     }
     const text = await fs.readFile(
-      Path.join(TEMPLATE_DIR, body.template, name),
+      Path.join(
+        TEMPLATE_DIR,
+        body.template === 'gmd' || body.template === 'acp'
+          ? 'copernicus'
+          : body.template,
+        name
+      ),
       'utf8'
     )
     await EditorController.promises.upsertDocWithPath(
@@ -310,6 +352,28 @@ async function switchTemplate(req, res) {
       userId
     )
     added.push(name)
+  }
+
+  if (unchangedText) {
+    if (!added.length)
+      return res.json({
+        unchanged: true,
+        changes: [],
+        warnings: result.warnings,
+      })
+    return res.json({
+      changes: [
+        `Added ${added.join(' and ')}`,
+        ...(kept.length
+          ? [`Kept the project's own ${kept.join(' and ')}`]
+          : []),
+      ],
+      warnings: result.warnings,
+      path: doc.path,
+      docId: doc.id,
+      created: false,
+      previous: null,
+    })
   }
 
   // ponytail: the document is read above and written here, a few calls apart;
@@ -401,6 +465,10 @@ async function revert(req, res) {
     }
     throw err
   }
+  await CompileManager.promises.deleteAuxFiles(
+    projectId,
+    settings.disablePerUserCompiles ? null : userId
+  )
   await DocumentUpdaterHandler.promises.setDocument(
     projectId,
     entity.id,

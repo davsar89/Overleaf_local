@@ -2,7 +2,7 @@
 
 Overleaf Community Edition 6.3.0 as a desktop app for **Windows** and **Ubuntu**: the full
 Overleaf editor on your own computer, with its own TeX, no account and no internet needed.
-It adds Git sync, folder imports and tools for AGU journals.
+It adds Git sync, folder imports and tools for AGU and EGU/Copernicus journals.
 
 This is an independent adaptation, not an official Overleaf release.
 
@@ -16,6 +16,7 @@ This is an independent adaptation, not an official Overleaf release.
 
 Every feature and check in detail: [docs/REFERENCE.md](docs/REFERENCE.md).
 Test record: [VALIDATION.md](VALIDATION.md).
+Remaining conversion limits and manual workarounds: [REMAINING-LIMITATIONS.md](REMAINING-LIMITATIONS.md).
 
 ## Install
 
@@ -77,9 +78,9 @@ Then open **Local Overleaf Desktop** from the applications menu, or run
 - A failed sign-in shows your SSH keys to copy and where to add them on GitHub, GitLab or
   your Git server.
 
-**AGU journals**
+**Journal templates**
 
-- **Tools > Change template** converts a paper between a standard article and AGU journals,
+- **Tools > Change template** converts a paper between a standard article, AGU journals, and EGU/Copernicus (GMD or ACP),
   and back, into a new file next to the original.
 - **Tools > Publication units (AGU)** estimates the paper's publication units.
 
@@ -188,6 +189,7 @@ The checks use `http://localhost:8784`; when the server reports another port, se
 | Command | Checks |
 |---|---|
 | `npm test` | unit tests: paths, template converter, PU estimator, Git runner, installer guards |
+| `node scripts/check-copernicus.mjs` | GMD/ACP conversions, offline compilation, support files and History/revert |
 | `npm run check` | through HTTP: imports, compiling, PDF, ZIP, history, SyncTeX, AGU switch, file rules |
 | `npx electron scripts/check-editor-ui.mjs` | the editor with real mouse and keyboard; saves screenshots |
 | `node scripts/check-git.mjs` | Git sync, on local repositories |

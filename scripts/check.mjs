@@ -81,7 +81,7 @@ const templateSwitch=async body=>{const r=await templatePost(body);assert.equal(
 const original=await projectFile('main.tex')
 let template=await templateState()
 assert.equal(template.rootDocPath,'main.tex');assert.equal(template.current.template,'article');assert.equal(template.lastChange,null);assert(template.journals.includes('Geophysical Research Letters'))
-assert.deepEqual(template.targets,{agu:{path:'main_agu.tex',exists:false,inPlace:false},article:{path:'main_article.tex',exists:false,inPlace:false}})
+assert.deepEqual(template.targets,{agu:{path:'main_agu.tex',exists:false,inPlace:false},article:{path:'main_article.tex',exists:false,inPlace:false},gmd:{path:'main_gmd.tex',exists:false,inPlace:false},acp:{path:'main_acp.tex',exists:false,inPlace:false}})
 assert.equal((await templatePost({template:'agu'})).status,400);assert.equal((await templatePost({template:'agu',journal:'Nature'})).status,400)
 let switched=await templateSwitch({template:'agu',journal:'Geophysical Research Letters'})
 assert(switched.changes.includes('Added agujournal2019.cls and trackchanges.sty'));assert.deepEqual([switched.path,switched.created,switched.previous],['main_agu.tex',true,'main.tex'])

@@ -65,3 +65,19 @@ babel-italian
 babel-portuges
 babel-norsk
 polyglossia
+# Copernicus GMD/ACP class and conversion back to article
+ulem
+vntex
+tipa
+fontawesome5
+fontawesome
+upquote
+regexpatch
+passivetex
+accents
+cancel
+supertabular
+algorithms
+subfloat
+psnfss
+preprint

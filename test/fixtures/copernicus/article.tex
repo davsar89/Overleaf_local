@@ -1,0 +1,36 @@
+\documentclass{article}
+\usepackage{authblk,graphicx,natbib,amsmath}
+\title{Transport Model v1.2: a reproducible atmospheric experiment}
+\author[1]{Ada Lovelace\thanks{Corresponding author: \texttt{ada@example.org}}}
+\author[1,2]{René García}
+\affil[1]{University of Bergen, Bergen, Norway}
+\affil[2]{Institute of Atmospheric Science, Paris, France}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+We describe and evaluate a transport model using a reproducible experiment.
+The model conserves mass and resolves a prescribed advection problem.
+\end{abstract}
+\section{Introduction}
+Our experiment follows \citet{einstein1905}; see also \citep[e.g.][p.~2]{einstein1905}.
+\input{sections/methods}
+\section{Conclusions}
+The model conserves mass for the tested configuration.
+\section*{Code availability}
+The precise model version and scripts are archived with the cited research record.
+\section*{Data availability}
+The input data and outputs are archived with the cited research record.
+\appendix
+\section{Additional verification}
+The appendix provides an independent conservation check.
+\begin{equation}\label{eq:appendix}M(t)=M(0).\end{equation}
+\section*{Author contributions}
+Ada developed the model. René designed and performed the evaluation.
+\section*{Competing interests}
+This fictional test manuscript contains no declaration about real authors.
+\section*{Acknowledgements}
+We thank the participants in this fictional verification example.
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}

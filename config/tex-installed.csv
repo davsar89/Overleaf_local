@@ -223,7 +223,6 @@ natbib;true;
 ncntrsbk;true;
 newtx;true;1.756
 oberdiek;true;
-othello;true;
 palatino;true;
 pdfescape;true;1.15
 pdftex;true;
@@ -270,3 +269,18 @@ xetex;true;
 xkeyval;true;2.9
 zapfchan;true;
 zapfding;true;
+accents;true;1.4
+algorithms;true;0.1
+cancel;true;2.2
+fontawesome;true;4.6.3.2
+fontawesome5;true;5.15.4
+passivetex;true;
+psnfss;true;9.3
+regexpatch;true;0.2f
+subfloat;true;2.14
+supertabular;true;4.2c
+tipa;true;
+ulem;true;
+upquote;true;v1.3
+vntex;true;3.2.2
+preprint;true;2011

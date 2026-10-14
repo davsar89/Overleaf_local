@@ -1,5 +1,49 @@
 # Validation record
 
+## 0.1.7 conversion fixes — 14 October 2026
+
+- 109 unit tests pass, with no failures or skips. New synthetic cases cover native
+  AGU/GMD/ACP cycles, author prefixes/suffixes, visible unmatched and legacy
+  correspondence, populated summaries, availability child sections, early/late
+  statements, appendix environments (including local subappendices), saved styles,
+  persistent warnings, unrelated-package false positives, both AGU draft modes,
+  multiple local appendix blocks and non-exact citation variants.
+- The expanded 25-case audit produces 23 successful PDFs. Its two compiler failures
+  are explicitly accepted manual-conversion limits: journal citations inside unchanged
+  included files and Copernicus-only commands when leaving that class. They are not
+  counted as successful automatic conversions. Separate manually corrected controls
+  compile through the app. Correspondence and marked manuscript content were checked
+  in extracted PDF text; representative pages were visually inspected.
+- The Electron journal-tools check passes AGU/GMD/ACP selection, main-document/file-tree
+  changes, recompilation, warning persistence after reopening, no-op wording, History
+  and revert. Direct browser inspection confirmed the warning and guidance layout.
+- Production frontend build, focused frontend ESLint and standalone converter type
+  checking pass. Full backend ESLint remains unavailable because the recovered source
+  lacks `upstream/tsconfig.backend.json`.
+- Claude Opus 5.5 at xhigh reviewed the implementation through the Claude subscription.
+  Its appendix-environment boundary and unrelated-command warning findings were fixed;
+  its targeted follow-up confirmed both resolved without release-blocking regressions.
+  Its further local-subappendix observation was fixed with a dedicated unit regression.
+- Earlier failed runs are retained as evidence: an outdated included-boundary assertion
+  was corrected to test the agreed preservation behavior, a short-title regression
+  introduced during implementation was fixed, and the UI test launch was corrected
+  after its logging pipe closed prematurely. None is presented as a passing run.
+- The complete development HTTP run and final extracted-installer checks are recorded
+  in the release validation report beside the installer, including offline compilation,
+  warning responses, collision protection, History/revert and source recovery.
+- The completed development HTTP run has 27 successful compilations and two explicitly
+  expected manual-conversion failures; the manually corrected controls are included
+  in the successful count. Earlier partial runs do not replace this full run.
+- Remaining supported boundaries and manual workarounds are documented in
+  [REMAINING-LIMITATIONS.md](REMAINING-LIMITATIONS.md), also shipped beside the installed
+  README. No private manuscript material or identifying test evidence is included in
+  the repository, source snapshot or installer.
+
+The 0.1.7 record qualifies the earlier 0.1.6 results below; the earlier test selection
+did not expose all conversion limitations. No Linux release is validated here.
+
+## Earlier validation
+
 Windows 11 x64, 10 October 2026. Development release; acceptance work is recorded
 here as it completes. The original WSL installation on port 8084 is stopped and
 retained as a recovery snapshot.
@@ -184,3 +228,55 @@ Final native close-button retest, 10 October 2026:
 - The installed desktop source matches the committed source. A close-button
   failure was not reproduced. The earlier cleanup warning occurred while the
   verification instance was still open after interrupted automation.
+
+
+## 0.1.6 GMD / ACP development validation (14 October 2026)
+
+- Restored original source and preserved the pre-existing othello manifest removal.
+- Unit suite after review fixes: 94 passed, 0 failed, 0 skipped.
+- Existing HTTP regression suite passed: imports, compilation, PDF/ZIP, history,
+  SyncTeX, formatting, AGU switching, file rules and cancellation.
+- Focused Copernicus HTTP checks passed 18 real compilation paths: article to
+  GMD/ACP, each back to article and AGU, AGU back to each, and GMD/ACP between each
+  other, plus GMD/ACP preamble-bibliography and included-appendix cases and their
+  return to article with geometry/hyperref/bibliography options restored, plus numeric
+  plain-style bibliography round trips for both journals. Automatic
+  TeX package installation was disabled for the successful runs.
+- Class file insertion, nested source paths, original preservation, populated
+  metadata, idempotence, project-owned files, missing assets, collisions and
+  History/revert checked. Representative PDFs visually inspected for author blocks,
+  single-column layout, line/page numbers, equation/appendix numbering and references.
+- Focused real-input Electron journal-tools suite passed, including the existing AGU
+  workflow and publication-unit UI, EGU/Copernicus journal dropdown, both PDF previews,
+  reopened selection, switching back and History/revert. Earlier broad UI checks
+  passed folder import/sorting, Git workflows, SyncTeX, formatting and PDF zoom;
+  their initial journal-dialog failure led to the scrollable-dialog fix.
+- Screenshot review caught missing frontend translation-whitelist entries. These were
+  added, and both journal guidance texts and the submission link are now asserted by
+  the passing UI check.
+- Frontend production build and focused frontend ESLint passed. Standalone converter
+  TypeScript check passed. Full backend ESLint cannot resolve the recovered source's
+  missing upstream/tsconfig.backend.json; no successful full backend lint is claimed.
+- A real aborted-static-request crash was reproduced in the existing send patch;
+  a closed-response guard and a regression test now prevent the crash.
+- Additional Copernicus TeX dependencies are listed in config/tex-packages.txt and
+  added to the installed manifest. No runtime/dependency version was upgraded.
+- Existing upstream development-mode React warnings about an optional settings
+  component still appear; the tested editor workflows complete successfully.
+
+Packaged-installer and source-restoration verification results are recorded beside
+this release's installer after the build. No Linux installer was built for 0.1.6.
+
+Independent static review: Claude Opus 5.5, xhigh, via the user's Claude subscription.
+The initial review identified H1 and M1-M4. Regression tests and fixes cover preamble
+bibliography positioning, package/style restoration, corresponding-author metadata,
+statement boundaries and conflicting Copernicus packages. Further cases cover nested
+citations, compound family names, class options and appendix metadata. The source
+snapshot includes these fixes; final review reports are delivered with the installer.
+
+Claude's targeted follow-up confirmed H1 and M1-M4 fixed and identified R1 (included
+appendix ordering) and R2 (plain numeric bibliography restoration). R1 is fixed by
+keeping combined availability at the first original statement. R2 is fixed by loading
+numeric natbib mode for restored standard numeric styles; unknown incompatible styles
+remain in comments with an explicit warning. Both have passing unit and offline live
+compile regressions. Corresponding-author email is asserted in the native Author field.

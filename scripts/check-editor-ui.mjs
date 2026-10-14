@@ -38,7 +38,7 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 // A unique word on page 2, so the jump must cross pages and land on one line.
 const word='Zanzibarword'
 // The list is badly indented on purpose, for latexindent; its enumerate keeps a 4-space base.
-const tex='\\documentclass{article}\n\\begin{document}\nFirst page text.\n\\newpage\nSecond page: the Zanzibarword marks this line.\n\\begin{itemize}\n\\item Outer one\n    \\begin{enumerate}\n    \\item Nested two\n    \\end{enumerate}\n\\end{itemize}\n\\end{document}\n'
+const tex='\\documentclass{article}\n\\def\\validationlabel{Test}\n\\begin{document}\nFirst page text.\n\\newpage\nSecond page: the Zanzibarword marks this line.\n\\begin{itemize}\n\\item Outer one\n    \\begin{enumerate}\n    \\item Nested two\n    \\end{enumerate}\n\\end{itemize}\n\\end{document}\n'
 // Recorded from latexindent 4.0.2 with the editor's 4-space indent (item bodies align under the item text).
 const texFormatted=tex.replace('\\item Outer one\n    \\begin{enumerate}\n    \\item Nested two\n    \\end{enumerate}','    \\item Outer one\n          \\begin{enumerate}\n              \\item Nested two\n          \\end{enumerate}')
 // Formatting only the enumerate lines indents its item and keeps the block's 4-space base.
@@ -93,6 +93,8 @@ const editorText=`[...document.querySelectorAll('.cm-content .cm-line')].map(l=>
 // Clicks (real mouse) the first element matching `selector` whose text includes `text`; returns its text.
 async function clickText(selector,text,ms=5000){
   const el=`[...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>e.textContent.includes(${JSON.stringify(text)}))`
+  await until(`"${text}" in ${selector}`,`!!(${el})`,ms)
+  await js(`(${el}).scrollIntoView({block:'nearest'})`)
   const where=`(()=>{const e=${el};if(!e)return null;const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,text:e.textContent}})()`
   let hit=await until(`"${text}" in ${selector}`,where,ms)
   // Menus can move after they appear (the editor's is placed a frame later): click once it is still.
@@ -226,11 +228,18 @@ async function checkTools(){
   const menus=await js(`[...document.querySelectorAll('.ide-redesign-toolbar-menu-bar button')].map(b=>b.textContent.trim())`)
   assert.deepEqual(menus.slice(menus.indexOf('Format'),menus.indexOf('Format')+3),['Format','Tools','Help'],JSON.stringify(menus))
   pass('the Tools menu sits between Format and Help')
-  const openTool=async item=>{await clickText('.ide-redesign-toolbar-menu-bar button','Tools');await clickText('.dropdown-menu.show .dropdown-item',item)}
+  const openTool=async item=>{
+    await until('the previous dialog to close',`!document.querySelector('.modal.show')`,10000)
+    await clickText('.ide-redesign-toolbar-menu-bar button','Tools')
+    await clickText('.dropdown-menu.show .dropdown-item',item)
+  }
   const editorStarts=start=>until(`the editor to start with ${start}`,`${editorText}.startsWith(${JSON.stringify(start)})`,15000)
   const noPopup=async()=>{await sleep(1000);assert(!(await js(`document.body.innerText.includes('Document updated externally')`)),'no "updated externally" popup')}
   // React keeps a select's value in state: set it the way a user's choice does
-  const choose=(select,value)=>js(`(()=>{const s=document.querySelector(${JSON.stringify(select)});Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,${JSON.stringify(value)});s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  const choose=async(select,value)=>{
+    await until('journal dropdown rendered',`!!document.querySelector(${JSON.stringify(select)})`,10000)
+    return js(`(()=>{const s=document.querySelector(${JSON.stringify(select)});Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,${JSON.stringify(value)});s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  }
 
   // the file tree marks the main document, the one Recompile uses
   const rootDocName=`document.querySelector('.file-tree .file-tree-root-doc .item-name')?.textContent`
@@ -282,6 +291,48 @@ async function checkTools(){
   await until('the update notice',`document.querySelector('#journal-template-modal').innerText.includes('Updates main_agu.tex, written by an earlier switch')`,5000)
   pass('with main_agu.tex already there, the dialog says the switch updates it, revertibly')
   await clickText('#journal-template-modal button','Close')
+
+  for(const journal of ['gmd','acp']){
+    await openTool('Change template')
+    await until('Copernicus style option',`!!document.querySelector('#journal-template-copernicus')`,15000)
+    await clickText('#journal-template-modal label','EGU / Copernicus')
+    await choose('#journal-template-copernicus-journal',journal)
+    assert(await js(`document.querySelector('#journal-template-modal').innerText.includes(${JSON.stringify(journal==='gmd'?'For GMD, check the model name':'For ACP, keep the abstract to 250 words')})`),'journal guidance is translated')
+    assert(await js(`document.querySelector('#journal-template-modal').innerText.includes('Journal submission instructions')`),'guidance link has translated text')
+    assert(!(await js(`!!document.querySelector('#journal-template-journal')`)),'AGU dropdown is hidden for Copernicus')
+    await clickText('#journal-template-modal button','Switch template')
+    await until('Copernicus conversion completed',`document.querySelector('#journal-template-modal')?.innerText.includes('Template changed')`,30000)
+    await rootDocIs(`main_${journal}.tex`)
+    await editorStarts(`\\documentclass[${journal},manuscript]{copernicus}`)
+    await noPopup()
+    await clickText('#journal-template-modal button','Close')
+    await clickText('button','Recompile')
+    await until('Copernicus PDF',`[...document.querySelectorAll('.pdfjs-viewer-inner .textLayer')].some(l=>l.textContent.includes('Competing interests'))`,120000)
+    await openTool('Change template')
+    await until('current Copernicus journal is selected',`document.querySelector('#journal-template-copernicus-journal')?.value===${JSON.stringify(journal)}`,15000)
+    assert(await js(`document.querySelector('#journal-template-copernicus').checked`))
+    assert(await js(`document.querySelector('[data-testid="template-current-warnings"]')?.innerText.includes('custom commands')`),'manual-review warnings survive reopening')
+    assert(await js(`document.querySelector('#journal-template-modal').innerText.includes('No automatic changes needed')`),'no-op does not claim compliance')
+    assert(!(await js(`document.querySelector('#journal-template-modal').innerText.includes('To match AGU')`)))
+    await shot(`copernicus-${journal}`)
+    await clickText('#journal-template-modal button','Close')
+    pass(`EGU / Copernicus > ${journal.toUpperCase()}: switch, file tree, main document, compile and reopening`)
+  }
+  await openTool('Change template')
+  await clickText('#journal-template-modal label','Standard article')
+  await clickText('#journal-template-modal button','Switch template')
+  await rootDocIs('main_article.tex')
+  await clickText('#journal-template-modal button','Close')
+  await openTool('Change template')
+  await clickText('#journal-template-modal label','EGU / Copernicus')
+  await clickText('#journal-template-modal button','Switch template')
+  await rootDocIs('main_gmd.tex')
+  await until('Copernicus history label',`[...document.querySelectorAll('#journal-template-modal button')].some(b=>b.textContent.trim()==='Revert')`,15000)
+  await clickText('#journal-template-modal button','Revert')
+  await clickText('#journal-template-modal button','Revert')
+  await until('template revert completed',`document.querySelector('#journal-template-modal')?.innerText.includes('Reverted')`,15000)
+  await clickText('#journal-template-modal button','Close')
+  pass('Copernicus switch back, overwrite history and UI revert')
 }
 
 // Sets an <input type=file>'s files as the user's picker would (a folder for webkitdirectory).
@@ -513,10 +564,13 @@ app.whenReady().then(async()=>{
     win.webContents.session.webRequest.onCompleted({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request: ${details.statusCode}`))
     win.webContents.session.webRequest.onErrorOccurred({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request failed: ${details.error}`))
     await win.loadURL(base+'/project');console.log('… opened the project list')
-    await checkOpenFolder()
-    await checkFileTreeSort()
-    await checkMergeHistories()
-    await checkGit()
+    const journalOnly=process.argv.includes('--journal-tools-only')
+    if(!journalOnly){
+      await checkOpenFolder()
+      await checkFileTreeSort()
+      await checkMergeHistories()
+      await checkGit()
+    }
     const b64=prepareProject().toString('base64')
     const created=await js(`(async()=>{
       const bytes=Uint8Array.from(atob(${JSON.stringify(b64)}),c=>c.charCodeAt(0))
@@ -530,13 +584,15 @@ app.whenReady().then(async()=>{
     // Compile if the editor did not start one on its own.
     const compiled=await js(`new Promise(resolve=>{const t=Date.now();const poll=()=>{if(document.querySelector('.pdfjs-viewer-inner .textLayer'))resolve(true);else if(Date.now()-t>20000)resolve(false);else setTimeout(poll,250)};poll()})`)
     if(!compiled)await js(`[...document.querySelectorAll('button')].find(b=>/^Recompile/.test(b.textContent.trim()))?.click()`)
-    await checkContextMenu()
-    await checkLatexindent()
-    await checkFileView()
+    if(!journalOnly){
+      await checkContextMenu()
+      await checkLatexindent()
+      await checkFileView()
+    }
     // back to main.tex, the file the template tools act on
     const mainTex=await textPoint('.file-tree *','main.tex');mouse(mainTex.x,mainTex.y)
     await checkTools()
-    await checkFigureName()
+    if(!journalOnly)await checkFigureName()
     console.log(`All editor UI checks passed (project ${created.project_id})`)
   }catch(error){
     code=1;console.error('FAIL '+(error.stack||error))

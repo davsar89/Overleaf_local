@@ -137,6 +137,47 @@ together, and what each check covers.
 
 **Tools > Change template**
 
+- EGU / Copernicus offers Geoscientific Model Development (GMD) and Atmospheric Chemistry
+  and Physics (ACP) as journal choices. Both use the bundled Copernicus 7.16 package,
+  with `manuscript` layout, page/line numbers and `copernicus.bst`.
+- Conversions write `_gmd.tex` or `_acp.tex` beside the main document, retain the original,
+  and support switching between these journals, AGU and standard article. Overwritten
+  manuscripts get the same History/revert protection. Switching/reverting clears stale
+  compilation auxiliary files so natbib and apacite bibliography formats do not collide.
+- GMD uses a combined Code and data availability statement before appendices. ACP accepts
+  separate code/data statements; missing data availability gets a placeholder. Both add
+  missing author contributions and competing interests without inventing declarations.
+- Original author declarations are retained in comments. Check inferred given/family name
+  splits and complex author blocks. Unsupported macros are retained with warnings; this
+  converter does not certify submission compliance or rewrite included source files.
+- Version 0.1.7 preserves Copernicus author prefixes/suffixes and displays unmatched
+  correspondence in a title footnote for manual association. Filled AGU sections move
+  into the main text before Conclusions and return to AGU front matter on switching back.
+  Availability subsections move with their parent; uncertain included-file boundaries
+  stay intact with warnings. Existing declarations are placed before acknowledgements.
+- Review warnings persist when reopening the dialog or making no automatic changes.
+  “No automatic changes needed” is not a compliance assessment. See
+  [remaining limits and workarounds](../REMAINING-LIMITATIONS.md), including unsupported
+  commands, included citations, custom packages and metadata requiring author review.
+- Review the journal guidance shown in the dialog. GMD's model name/version and archive
+  requirements are specific to GMD. ACP requests an abstract of at most 250 words and a
+  separate scope statement. Both request a separate 500-character non-technical summary.
+- Existing project-owned Copernicus support files are never overwritten. If an old or
+  customized class fails, compare it with the bundled official version before replacing it.
+- `node scripts/check-copernicus.mjs` exercises live HTTP conversions, nested filenames,
+  asset recovery, project-owned files, collision protection, History/revert and real PDF
+  builds through article/AGU/GMD/ACP transitions. Its PDFs and logs are under
+  `.dev-profile/verification/copernicus`; `OVERLEAF_CHECK_OUTPUT` can override that folder.
+
+Sources checked 2026-10-14:
+https://www.geoscientific-model-development.net/submission.html#manuscriptcomposition
+https://www.geoscientific-model-development.net/about/manuscript_types.html
+https://www.geoscientific-model-development.net/policies/code_and_data_policy.html
+https://www.atmospheric-chemistry-and-physics.net/submission.html#manuscriptcomposition
+
+The existing AGU behavior is described below.
+
+
 - Switches the main document between a standard article and the AGU journal template
   (`agujournal2019`), or between AGU journals.
 - The original stays as it is. The result goes to a file next to it, named for the

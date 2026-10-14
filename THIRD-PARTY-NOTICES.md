@@ -54,3 +54,17 @@ https://github.com/redis-windows/redis-windows/blob/7.4.11/.github/workflows/bui
 The bundled Microsoft C/C++ support DLLs retain their Microsoft redistribution
 terms, supplied by the runtime vendors. They are used privately by the app;
 the installer does not run the system-wide VC redistributable installer.
+
+## Copernicus author templates (GMD and ACP)
+
+`upstream/services/web/app/templates/journal-templates/copernicus/` contains the
+unmodified files from the user-supplied Copernicus_LaTeX_Package.zip, package 7.16.
+All original copyright and component notices are retained. The package README lists
+class 10.1.34, while the actual class identifies itself as 10.1.35 (2026-09-08).
+The app bundles copernicus.cls, copernicus.cfg, copernicus.bst, pdfscreen.sty and
+pdfscreencop.sty; template.tex and the package README remain as reference material.
+Copernicus GmbH and the component authors retain their respective rights; this
+project's AGPL licence does not relicense these files.
+
+Source package: https://www.geoscientific-model-development.net/submission.html
+ZIP SHA-256: 996038225515b56856769e7de478a7df5ef97e425e645147ea57dc72adfed4dd

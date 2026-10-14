@@ -44,8 +44,25 @@ export const AGU_JOURNALS = [
   'Water Resources Research',
 ]
 
+const COPERNICUS_FILES = [
+  'copernicus.cls',
+  'copernicus.cfg',
+  'copernicus.bst',
+  'pdfscreen.sty',
+  'pdfscreencop.sty',
+]
 export const TEMPLATES = {
   article: { name: 'Standard article', files: [] },
+  gmd: {
+    name: 'Geoscientific Model Development (GMD)',
+    directory: 'copernicus',
+    files: COPERNICUS_FILES,
+  },
+  acp: {
+    name: 'Atmospheric Chemistry and Physics (ACP)',
+    directory: 'copernicus',
+    files: COPERNICUS_FILES,
+  },
   agu: {
     name: 'AGU journal',
     // in web/app/templates/journal-templates/agu
@@ -138,10 +155,10 @@ export function matchJournal(name) {
  * Where a switch to `template` writes: next to the document, named for the
  * template, so main.tex -> main_agu.tex -> main_article.tex.
  * @param {string} path
- * @param {'agu'|'article'} template
+ * @param {'agu'|'article'|'gmd'|'acp'} template
  */
 export function templateFileName(path, template) {
-  const m = /^(.*?)(?:_(?:agu|article))?(\.[^./]*)?$/i.exec(path)
+  const m = /^(.*?)(?:_(?:agu|article|gmd|acp))?(\.[^./]*)?$/i.exec(path)
   return `${m?.[1] ?? path}_${template}${m?.[2] ?? ''}`
 }
 
@@ -150,7 +167,7 @@ export function templateFileName(path, template) {
  * AGU publishes, such as the template's "Enter journal name here"), or for an
  * article the one kept from its AGU version; `journalText` is as written.
  * @param {string} text
- * @returns {{template: 'agu'|'article'|null, documentClass: string|null, journal: string|null, journalText: string|null}}
+ * @returns {{template: 'agu'|'article'|'gmd'|'acp'|null, documentClass: string|null, journal: string|null, journalText: string|null}}
  */
 export function detectTemplate(text) {
   const code = codeView(text)
@@ -164,6 +181,22 @@ export function detectTemplate(text) {
     }
   }
   const name = documentClass.args[0].trim()
+  if (name === 'copernicus') {
+    const options = (documentClass.optional[0] ?? '')
+      .split(',')
+      .map(s => s.trim())
+    const template = options.includes('gmd')
+      ? 'gmd'
+      : options.includes('acp')
+        ? 'acp'
+        : null
+    return {
+      template,
+      documentClass: name,
+      journal: template ? TEMPLATES[template].name : null,
+      journalText: template,
+    }
+  }
   const agu = AGU_CLASSES.includes(name)
   // LaTeX uses the last \journalname
   const journal = agu
@@ -182,19 +215,102 @@ export function detectTemplate(text) {
 
 /**
  * @param {string} text
- * @param {{template: 'agu'|'article', journal?: string}} target
+ * @param {{template: 'agu'|'article'|'gmd'|'acp', journal?: string}} target
  * @returns {{text: string, changes: string[], warnings: string[]}}
  */
 export function convertDocument(text, { template, journal }) {
+  const result = convert(text, { template, journal })
+  if (template === 'agu')
+    result.warnings = result.warnings.filter(
+      w => !w.includes('plainnat is used')
+    )
+  if (
+    template === 'agu' &&
+    /\\(?:Cite[a-z]*|citealt|cite(?:t|p|alt|alp)\*)(?![A-Za-z@])/.test(
+      codeView(text)
+    )
+  )
+    result.warnings.push(
+      'AGU citation commands cannot preserve every natbib capitalization, punctuation or full-author-list variant; review the converted citations.'
+    )
+  result.warnings = [
+    ...new Set([
+      ...result.warnings,
+      ...documentWarnings(result.text, template),
+    ]),
+  ].map(w =>
+    w.replace(
+      /the article (?:class|version|author notes)/g,
+      template === 'article'
+        ? 'the article version'
+        : `the ${TEMPLATES[template].name} version`
+    )
+  )
+  return result
+}
+
+function convert(text, { template, journal }) {
   // Overleaf stores lines without \r, but the line patterns here would miss
   // the ends of CRLF lines from anywhere else
   text = text.replace(/\r\n?/g, '\n')
   const current = detectTemplate(text)
-  if (!current.template) {
+  if (!current.documentClass) {
     throw new TemplateError('The main document has no \\documentclass.')
   }
   if (!/\\begin\{document\}/.test(codeView(text))) {
     throw new TemplateError('The main document has no \\begin{document}.')
+  }
+  if (!Object.hasOwn(TEMPLATES, template))
+    throw new TemplateError('Unknown journal template.')
+  if (template === 'gmd' || template === 'acp') {
+    if (current.template === 'agu') {
+      const article = aguToArticle(text, current, true)
+      const result = toCopernicus(article.text, template)
+      return {
+        text: result.text,
+        changes: [...article.changes, ...result.changes],
+        warnings: [...article.warnings, ...result.warnings],
+      }
+    }
+    return toCopernicus(text, template)
+  }
+  if (current.documentClass === 'copernicus') {
+    const article = copernicusToArticle(text, template === 'agu')
+    if (template === 'article') return article
+    const result = convertDocument(article.text, { template, journal })
+    result.text = placeJournalSections(result.text, true)
+    // The visible fallback is removed only when its saved correspondence can return.
+    if (
+      codeView(result.text).includes(CORRESPONDENCE_NOTE) &&
+      findKept(result.text, 'AGU', 'correspondingauthor')
+    ) {
+      for (const c of findCommands(codeView(result.text), 'thanks').reverse())
+        if (c.args[0].startsWith(CORRESPONDENCE_NOTE))
+          result.text = replaceSpan(result.text, c, '')
+      for (
+        let saved;
+        (saved = findKept(result.text, 'AGU', 'correspondingauthor'));
+      ) {
+        result.text = cut(result.text, saved.start, saved.end)
+        const code = codeView(result.text)
+        const placeholder = findCommands(code, 'correspondingauthor', {
+          args: 2,
+        }).find(c => c.args[0] === '=name=')
+        if (placeholder)
+          result.text = cut(result.text, placeholder.start, placeholder.end)
+        if (!codeView(result.text).includes(saved.command)) {
+          const at =
+            findEnvironment(codeView(result.text), 'keypoints')?.start ??
+            findEnvironment(codeView(result.text), 'abstract').start
+          result.text = insertLinesBefore(result.text, at, [saved.command])
+        }
+      }
+    }
+    return {
+      text: result.text,
+      changes: [...article.changes, ...result.changes],
+      warnings: [...article.warnings, ...result.warnings],
+    }
   }
   if (template === 'agu') {
     if (!journal) throw new TemplateError('Choose an AGU journal.')
@@ -267,13 +383,17 @@ function matchBrace(/** @type {string} */ text, /** @type {number} */ i) {
 }
 
 /** Index after the ']' closing an optional argument at text[i] === '['. */
-function matchBracket(/** @type {string} */ text, /** @type {number} */ i) {
+function matchBracket(
+  /** @type {string} */ text,
+  /** @type {number} */ i,
+  close = ']'
+) {
   let depth = 0
   for (let j = i + 1; j < text.length; j++) {
     if (text[j] === '\\') j++
     else if (text[j] === '{') depth++
     else if (text[j] === '}') depth--
-    else if (text[j] === ']' && depth === 0) return j + 1
+    else if (text[j] === close && depth === 0) return j + 1
   }
   return -1
 }
@@ -290,7 +410,7 @@ const skipSpace = (/** @type {string} */ text, /** @type {number} */ i) => {
  * the document being treated as its argument. `name` may be a regex fragment.
  * @param {string} code
  * @param {string} name
- * @returns {{start: number, end: number, optional: string[], args: string[], spans: [number, number][]}[]}
+ * @returns {{start: number, end: number, optional: string[], parenthetical: string[], args: string[], spans: [number, number][]}[]}
  */
 function findCommands(code, name, { args = 1, optionals = 1, from = 0 } = {}) {
   const found = []
@@ -310,6 +430,16 @@ function findCommands(code, name, { args = 1, optionals = 1, from = 0 } = {}) {
       spans.push([s + 1, e - 1])
       j = e
     }
+    // Copernicus Author accepts (prefix)(suffix) before its two name fields.
+    const parenthetical = []
+    if (name === 'Author')
+      for (let k = 0; k < 2; k++) {
+        const s = skipSpace(code, j)
+        const e = code[s] === '(' ? matchBracket(code, s, ')') : -1
+        if (e === -1) break
+        parenthetical.push(code.slice(s + 1, e - 1))
+        j = e
+      }
     const argv = []
     for (let k = 0; k < args; k++) {
       const s = skipSpace(code, j)
@@ -320,7 +450,14 @@ function findCommands(code, name, { args = 1, optionals = 1, from = 0 } = {}) {
       j = e
     }
     if (argv.length < args) continue
-    found.push({ start: m.index, end: j, optional, args: argv, spans })
+    found.push({
+      start: m.index,
+      end: j,
+      optional,
+      parenthetical,
+      args: argv,
+      spans,
+    })
     re.lastIndex = j
   }
   return found
@@ -344,7 +481,7 @@ function findEnvironment(
 /** Splits at top-level \and, or at \\ (with its optional * and [length]). */
 function splitTopLevel(
   /** @type {string} */ text,
-  /** @type {'and'|'newline'} */ by
+  /** @type {'and'|'newline'|'authors'} */ by
 ) {
   const parts = []
   let depth = 0
@@ -356,7 +493,7 @@ function splitTopLevel(
       let next = i + 2 // past an escaped character
       if (
         depth === 0 &&
-        by === 'and' &&
+        (by === 'and' || by === 'authors') &&
         /^\\and(?![A-Za-z@])/.test(text.slice(i, i + 5))
       ) {
         next = i + 4
@@ -373,6 +510,13 @@ function splitTopLevel(
       parts.push(text.slice(last, i))
       last = next
       i = next - 1
+    } else if (depth === 0 && by === 'authors') {
+      const separator = /^(?:,|\s+and\s+)/.exec(text.slice(i))
+      if (separator) {
+        parts.push(text.slice(last, i))
+        last = i + separator[0].length
+        i = last - 1
+      }
     }
   }
   parts.push(text.slice(last))
@@ -435,6 +579,7 @@ function disable(
       .split('\n')
       .map(line => `% ${line}`)
       .join('\n') + ` % ${note}\n`
+  if (text.includes(commented.trimEnd())) return cut(text, start, end)
   const ls = lineStart(text, start)
   const rest = cut(text, start, end)
   return rest.slice(0, ls) + commented + rest.slice(ls)
@@ -476,25 +621,33 @@ const beginDocument = (/** @type {string} */ code) =>
   code.search(/\\begin\{document\}/)
 
 /** Commented-out copy of a command, one "% " per line, then the note. */
-const commented = (/** @type {string} */ command, /** @type {string} */ note) =>
-  command
-    .split('\n')
-    .map(line => `% ${line}`)
-    .join('\n') + ` % ${note}`
+const commented = (
+  /** @type {string} */ command,
+  /** @type {string} */ note,
+  existing = ''
+) => {
+  const block =
+    command
+      .split('\n')
+      .map(line => `% ${line}`)
+      .join('\n') + ` % ${note}`
+  return existing.includes(block) ? '' : block
+}
 
-const keptNote = (/** @type {'article'|'AGU'} */ version) =>
-  `kept for the ${version} version`
+const keptNote = (
+  /** @type {'article'|'AGU'|'Copernicus'|'Copernicus article'} */ version
+) => `kept for the ${version} version`
 
 /**
  * The single-line \name that a switch away from `version` commented out, with
  * the span of its comment line.
  * @param {string} text
- * @param {'article'|'AGU'} version
+ * @param {'article'|'AGU'|'Copernicus'|'Copernicus article'} version
  * @param {string} name
  */
 function findKept(text, version, name) {
   const m = new RegExp(
-    `^% (\\\\${name}(?![A-Za-z@])[^\\n]*) % (?:[^%\\n]*; )?${keptNote(version)}$`,
+    `^% (\\\\(?:${name})(?![A-Za-z@])[^\\n]*) % (?:[^%\\n]*; )?${keptNote(version)}$`,
     'm'
   ).exec(text)
   return m && { command: m[1], start: m.index, end: m.index + m[0].length }
@@ -503,7 +656,7 @@ function findKept(text, version, name) {
 /** Uncomments the \name kept for `version`; null when there is none. */
 function restoreKept(
   /** @type {string} */ text,
-  /** @type {'article'|'AGU'} */ version,
+  /** @type {'article'|'AGU'|'Copernicus'|'Copernicus article'} */ version,
   /** @type {string} */ name
 ) {
   const kept = findKept(text, version, name)
@@ -515,7 +668,7 @@ function restoreKept(
  * an earlier switch (an amsart document gets amsart back), else `line`. The
  * current line is kept, right below, for the switch back.
  * @param {string} text
- * @param {{line: string, version: 'article'|'AGU', from: 'article'|'AGU'}} target
+ * @param {{line: string, version: 'article'|'AGU'|'Copernicus'|'Copernicus article', from: 'article'|'AGU'|'Copernicus'|'Copernicus article'}} target
  */
 function swapClass(text, { line, version, from }) {
   const kept = findKept(text, version, 'documentclass')
@@ -588,7 +741,8 @@ function findHeading(/** @type {string} */ code, /** @type {RegExp} */ title) {
 
 const PLS_TITLE = /plain language summary/i
 const OPEN_RESEARCH_TITLE = /open research|availability/i
-const DATA_AVAILABILITY_TITLE = /^data availability(?: statement)?$/i
+const DATA_AVAILABILITY_TITLE =
+  /^(?:code and data|data and code|data|code) availability(?: statement)?$/i
 const CONFLICT_TITLE = /conflicts? of interest|competing interests?/i
 const KEY_POINTS_TITLE = /^key points$/i
 const ACKNOWLEDGMENTS_TITLE = /^acknowledge?ments?$/i
@@ -1088,7 +1242,12 @@ function toAgu(text, journal, current) {
   }
 
   // Lines kept by an earlier switch to article return.
-  const restored = ['linenumbers', 'draftfalse', 'journalname'].filter(name => {
+  const restored = [
+    'linenumbers',
+    'draftfalse',
+    'drafttrue',
+    'journalname',
+  ].filter(name => {
     const back = restoreKept(text, 'AGU', name)
     if (back) text = back
     return back
@@ -1128,7 +1287,7 @@ function toAgu(text, journal, current) {
   )
   code = codeView(text)
   const before = []
-  if (!fromAgu && !/\\draftfalse(?![A-Za-z@])/.test(code)) {
+  if (!fromAgu && !/\\draft(?:true|false)(?![A-Za-z@])/.test(code)) {
     before.push('\\draftfalse')
   }
   // LaTeX uses the last \journalname, so the others go
@@ -1219,7 +1378,8 @@ function toAgu(text, journal, current) {
     const [s, e] = availability.spans[availability.spans.length - 1]
     const old = clean(text.slice(s, e))
     text = text.slice(0, s) + 'Open Research Section' + text.slice(e)
-    text = insertLinesBefore(text, availability.start, [`% was: ${old}`])
+    if (!text.includes(`% was: ${old}`))
+      text = insertLinesBefore(text, availability.start, [`% was: ${old}`])
     changes.push(
       `"${old}" heading → "Open Research Section", AGU's name since 2022`
     )
@@ -1332,7 +1492,7 @@ const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/
 // \thanks{Corresponding author: [Name, ]email}; aguToArticle writes the name
 // and \texttt{email}.
 const CORRESPONDING_THANKS =
-  /^\s*Corresponding author:\s*(?:([^]*?),\s*)?(?:\\texttt\s*\{)?\s*([\w.+-]+@[\w-]+(?:\.[\w-]+)+)\s*\}?\s*$/
+  /^\s*Corresponding author[:,]\s*(?:([^]*?),\s*)?(?:\\texttt\s*\{)?\s*([\w.+-]+@[\w-]+(?:\.[\w-]+)+)\s*\}?\s*$/
 const SIZE = String.raw`(?:\\(?:small|footnotesize|scriptsize|normalsize|it|em|rm|sffamily|itshape)(?![A-Za-z@])\s*)*`
 const MARK = String.raw`\\textsuperscript\s*\{([^}]*)\}|\$\s*\^\s*\{([^}]*)\}\s*\$|\$\s*\^\s*([^\s\${}])\s*\$`
 // "\textsuperscript{1}Place", "$^{1}$Place" or "$^1$Place", after size commands
@@ -1390,9 +1550,18 @@ function mapAuthors(authors, affils) {
       })
     })
     authors.forEach((a, k) => {
+      let name = clean(a.args[0])
+      for (const note of findCommands(name, 'thanks').reverse()) {
+        const corresponding = CORRESPONDING_THANKS.exec(note.args[0])
+        if (!corresponding) continue
+        name = name.slice(0, note.start) + name.slice(note.end)
+        correspondings.push({
+          name: corresponding[1] || plainName(name),
+          email: corresponding[2],
+        })
+      }
       names.push(
-        clean(a.args[0]) +
-          (marks[k].length ? `\\affil{${marks[k].join(',')}}` : '')
+        name + (marks[k].length ? `\\affil{${marks[k].join(',')}}` : '')
       )
     })
     return { names: joinNames(names), affiliations, correspondings }
@@ -1493,10 +1662,7 @@ function joinNames(/** @type {string[]} */ names) {
 }
 
 const splitNames = (/** @type {string} */ names) =>
-  splitTopLevel(names.replace(/,?\s+and\s+/g, ', '), 'and')
-    .flatMap(n => n.split(/,(?![^{]*\})/))
-    .map(n => n.trim())
-    .filter(Boolean)
+  splitTopLevel(names, 'authors')
 
 /**
  * Which author of a name line ("A. Smith, B. Jones and C. Brown") an email
@@ -1568,7 +1734,7 @@ function convertCitations(/** @type {string} */ text) {
  * @param {string} text
  * @param {ReturnType<typeof detectTemplate>} current
  */
-function aguToArticle(text, current) {
+function aguToArticle(text, current, journalBridge = false) {
   const changes = [`Document class: ${current.documentClass} → article`]
   const warnings = []
   if (current.documentClass === 'agutex') text = fromAgutex(text)
@@ -1610,7 +1776,12 @@ function aguToArticle(text, current) {
   // requirement, not an article's). One at a time: commenting out adds a
   // line, which moves later positions.
   const kept = new Set()
-  for (const name of ['journalname', 'draftfalse', 'linenumbers']) {
+  for (const name of [
+    'journalname',
+    'draftfalse',
+    'drafttrue',
+    'linenumbers',
+  ]) {
     const shape = name === 'journalname' ? {} : { args: 0, optionals: 0 }
     for (let c; (c = findCommands(codeView(text), name, shape)[0]); ) {
       text = disable(text, c.start, c.end, keptNote('AGU'))
@@ -1627,7 +1798,9 @@ function aguToArticle(text, current) {
   // What agujournal2019 loaded for the document, now loaded explicitly.
   code = codeView(text)
   const have = loadedPackages(code)
-  const additions = ['graphicx', 'xcolor', 'apacite']
+  const additions = journalBridge
+    ? ['apacite']
+    : ['graphicx', 'xcolor', 'apacite']
   if (/\\begin\{sideways(?:figure|table)\}/.test(code))
     additions.push('rotating')
   // a natbib loaded on top of apacite already handles the citations
@@ -1748,6 +1921,1040 @@ function aguToArticle(text, current) {
     warnings.push(
       `These AGU-only parts do not exist in the article class: ${aguOnly.join(', ')}.`
     )
+  }
+  return { text, changes, warnings }
+}
+
+// Copernicus uses the same class for GMD and ACP; only the journal option and
+// availability guidance differ. Keep the existing scanner and article bridge.
+const COP_STATEMENTS = {
+  codeavailability: 'Code availability',
+  dataavailability: 'Data availability',
+  codedataavailability: 'Code and data availability',
+  authorcontribution: 'Author contributions',
+  competinginterests: 'Competing interests',
+  sampleavailability: 'Sample availability',
+  videosupplement: 'Video supplement',
+  ercavailability: 'Interactive computing environment',
+  disclaimer: 'Disclaimer',
+  copyrightstatement: 'Copyright statement',
+  teamlist: 'Team list',
+  financialsupport: 'Financial support',
+  reviewstatement: 'Review statement',
+  sistatement: 'Special issue statement',
+}
+const COP_PLACEHOLDERS = {
+  codedataavailability:
+    '=Describe access to the exact code and data versions, archive citations, licences, and any restrictions=',
+  dataavailability:
+    '=Describe access to the research data, archive citations, and any restrictions=',
+  authorcontribution: "=Describe each author's contributions=",
+  competinginterests:
+    '=Declare all competing interests, or explicitly state that there are none=',
+}
+
+/** Preserve source comments and macros inside an argument. */
+const argumentText = (text, command, index = 0) => {
+  const [start, end] = command.spans[command.optional.length + index]
+  return text.slice(start, end)
+}
+const replaceSpan = (text, command, value) =>
+  text.slice(0, command.start) + value + text.slice(command.end)
+
+/** Include child subsections, but never guess the contents of an included file. */
+function sectionEnd(code, from) {
+  const boundary =
+    /\\(?:section\*?|appendix|noappendix|bibliography|bibliographystyle|printbibliography|input|include|begin\{(?:abstract|thebibliography|acknowledgements|appendices|subappendices)\}|end\{(?:document|appendices|subappendices)\}|(?:code|data|codedata|sample|erc)availability|authorcontribution|competinginterests|financialsupport|reviewstatement|sistatement|specialsection|videosupplement|disclaimer|conclusions)(?![A-Za-z@])/g
+  boundary.lastIndex = from
+  return boundary.exec(code)?.index ?? code.length
+}
+
+/** Relocate only the two known AGU sections; the rest of the body stays put. */
+function placeJournalSections(text, agu = false) {
+  const pattern = agu
+    ? /^plain language summary$/i
+    : /^(?:key points|plain language summary)$/i
+  const code = codeView(text)
+  const sections = findCommands(code, 'section', { from: beginDocument(code) })
+    .filter(c => pattern.test(c.args[0]))
+    .map(c => ({ ...c, end: sectionEnd(code, c.end) }))
+    .filter(c => !/^\\(?:input|include)(?![A-Za-z@])/.test(code.slice(c.end)))
+  if (!sections.length) return text
+  const blocks = sections.map(c =>
+    text
+      .slice(c.start, c.end)
+      .trim()
+      .replace(/^\\section\*?/, agu ? '\\section*' : '\\section')
+  )
+  const destination = source => {
+    const view = codeView(source)
+    return agu
+      ? findEnvironment(view, 'abstract')?.end
+      : (findCommands(view, 'conclusions', NO_ARGS)[0]?.start ??
+          findHeading(view, /^conclusions?$/i)?.start ??
+          copernicusTail(source, true))
+  }
+  const at = destination(text)
+  if (at == null) return text
+  const contiguous = sections.every(
+    (c, i) => !i || !code.slice(sections[i - 1].end, c.start).trim()
+  )
+  const placed = agu
+    ? sections[0].start >= at && !code.slice(at, sections[0].start).trim()
+    : sections.at(-1).end <= at && !code.slice(sections.at(-1).end, at).trim()
+  if (
+    contiguous &&
+    placed &&
+    sections.every((c, i) => text.slice(c.start, c.end).trim() === blocks[i])
+  )
+    return text
+  for (const c of sections.reverse()) text = cut(text, c.start, c.end)
+  return agu
+    ? insertLinesAfter(text, destination(text), ['', ...blocks, ''])
+    : insertLinesBefore(text, destination(text), [...blocks, ''])
+}
+
+/** Warnings depend on the current source, so they survive reopening the dialog. */
+function documentWarnings(text, template) {
+  const code = codeView(text),
+    warnings = []
+  const inputs = findCommands(code, 'input|include').map(c => c.args[0])
+  if (inputs.length)
+    warnings.push(
+      `Included files are shared and were not converted: ${inputs.join(', ')}. Journal-specific citations or commands in them may prevent compilation; convert those files manually.`
+    )
+  const copernicus = template === 'gmd' || template === 'acp'
+  if (!copernicus) {
+    if (!findKept(text, 'Copernicus', 'documentclass')) return warnings
+    const commands = [
+      ...new Set(
+        code.match(
+          /\\(?:chem|unit|tophline|middlehline|bottomhline|belowtable|hhline)(?![A-Za-z@])|\\begin\{(?:reaction|reactions|subreactions)\}/g
+        ) ?? []
+      ),
+    ]
+    if (commands.length)
+      warnings.push(
+        `Copernicus-only constructs remain: ${commands.join(', ')}. Convert them manually before compiling; compilation may fail.`
+      )
+    return warnings
+  }
+  if (code.includes(CORRESPONDENCE_NOTE))
+    warnings.push(
+      'The correspondence name did not exactly match an author. Its supplied name and email are visible in a title footnote; associate it with the correct author before submission.'
+    )
+  const unresolved = findCommands(code, 'Author', { args: 2, optionals: 2 })
+    .filter(c => !c.args[0].trim())
+    .map(c => c.args[1])
+  if (unresolved.length)
+    warnings.push(
+      `Review the unresolved given-name/family-name split for: ${unresolved.join('; ')}. The full supplied names were preserved.`
+    )
+  if (
+    /\\(?:def|gdef|edef|xdef|newcommand|renewcommand|providecommand|DeclareRobustCommand|paragraph|subfloat|subfigure|printbibliography|parencites|textcites)(?![A-Za-z@])/.test(
+      code
+    )
+  )
+    warnings.push(
+      'Review custom commands, unsupported citations and sectioning against the Copernicus submission instructions; they were retained.'
+    )
+  let body = code.slice(
+    findEnvironment(code, 'abstract')?.end ?? beginDocument(code),
+    copernicusTail(text, true)
+  )
+  for (const c of findCommands(
+    body,
+    Object.keys(COP_STATEMENTS).join('|')
+  ).reverse())
+    body = replaceSpan(body, c, ' '.repeat(c.end - c.start))
+  if (/\\(?:section|subsection|subsubsection)\*/.test(body))
+    warnings.push(
+      'Unnumbered main-text headings remain. Copernicus requires numbered main sections; review them before submission.'
+    )
+  if (findHeading(code, /^(?:key points|plain language summary)$/i))
+    warnings.push(
+      'AGU key points or plain-language summary were retained as sections; review whether they belong in this manuscript. The submission short summary is supplied separately.'
+    )
+  // Packages in the bundled Copernicus 7.16 class/template, not a general package validator.
+  const allowed = new Set(
+    'etoolbox iftex ifluatex ifxetex newunicodechar ulem fontenc textcomp fontawesome5 upquote regexpatch inputenc ucharacters babel array tabularx graphicx color amssymb amsmath amsthm url accents cancel multirow supertabular algorithmic float algorithm caption subfig listings subfloat natbib rotating lineno tikz times mathtime hvams hvmath pifont hyperref breakurl pdfscreencop'.split(
+      ' '
+    )
+  )
+  const extra = [...loadedPackages(code)].filter(p => !allowed.has(p))
+  if (extra.length)
+    warnings.push(
+      `Packages outside the bundled Copernicus class/template were retained: ${extra.join(', ')}. Review their use against the submission instructions.`
+    )
+  return warnings
+}
+
+/** apacite's <prenote>[postnote] becomes natbib's [prenote][postnote]. */
+function copernicusCitations(text, apacite, inNote = false) {
+  const code = codeView(text)
+  const names = apacite
+    ? {
+        cite: 'citep',
+        citeA: 'citet',
+        citeNP: 'citealp',
+        citeyear: 'citeyearpar',
+        citeyearNP: 'citeyear',
+        citeauthor: 'citeauthor',
+      }
+    : {
+        parencite: 'citep',
+        Parencite: 'Citep',
+        textcite: 'citet',
+        Textcite: 'Citet',
+        autocite: 'citep',
+        Autocite: 'Citep',
+      }
+  const re = new RegExp(
+    `\\\\(${Object.keys(names)
+      .sort((a, b) => b.length - a.length)
+      .join('|')})(?![A-Za-z@])(\\*)?`,
+    'g'
+  )
+  const edits = []
+  let consumed = 0
+  for (const m of code.matchAll(re)) {
+    if (m.index < (inNote ? 0 : beginDocument(code)) || m.index < consumed)
+      continue
+    let at = skipSpace(code, m.index + m[0].length)
+    let pre = null
+    if (apacite && code[at] === '<') {
+      // A closing > inside a braced note is not its delimiter.
+      let end = at + 1,
+        depth = 0
+      for (; end < code.length; end++) {
+        if (code[end] === '\\') {
+          end++
+          continue
+        }
+        if (code[end] === '{') depth++
+        if (code[end] === '}') depth--
+        if (code[end] === '>' && depth === 0) break
+      }
+      if (end === code.length) continue
+      pre = text.slice(at + 1, end)
+      at = skipSpace(code, end + 1)
+    }
+    const notes = []
+    while (code[at] === '[' && notes.length < 2) {
+      const end = matchBracket(code, at)
+      if (end < 0) break
+      notes.push(text.slice(at + 1, end - 1))
+      at = skipSpace(code, end)
+    }
+    const end = code[at] === '{' ? matchBrace(code, at) : -1
+    if (end < 0) continue
+    if (pre !== null) notes.unshift(pre)
+    if (pre !== null && notes.length === 1) notes.push('')
+    consumed = end
+    const yearOnly =
+      !apacite && m[2] && /^(?:[Pp]arencite|[Aa]utocite)$/.test(m[1])
+    edits.push({
+      start: m.index,
+      end,
+      value: `\\${yearOnly ? 'citeyearpar' : names[m[1]]}${yearOnly ? '' : (m[2] ?? '')}${notes.map(n => `[${copernicusCitations(n, apacite, true)}]`).join('')}${text.slice(at, end)}`,
+    })
+  }
+  for (const edit of edits.reverse()) text = replaceSpan(text, edit, edit.value)
+  return text
+}
+
+function toCopernicus(text, template) {
+  const before = text,
+    changes = [],
+    warnings = []
+  let code = codeView(text)
+  const originalClass = findCommands(code, 'documentclass')[0]
+  const native = originalClass.args[0].trim() === 'copernicus'
+  const packages = loadedPackages(code)
+  const apacite = packages.has('apacite') && !packages.has('natbib')
+  if (!native) {
+    const authors = findCommands(code, 'author')
+    const affiliations = findCommands(code, 'affil').filter(
+      a =>
+        (a.start < beginDocument(code) || packages.has('authblk')) &&
+        !authors.some(author => a.start > author.start && a.end <= author.end)
+    )
+    const mapped = mapAuthors(authors, affiliations)
+    const savedAuthors = []
+    let savedText = text
+    for (let saved; (saved = findKept(savedText, 'Copernicus', 'Author')); ) {
+      const author = findCommands(saved.command, 'Author', {
+        args: 2,
+        optionals: 2,
+      })[0]
+      if (author) savedAuthors.push(author)
+      savedText = cut(savedText, saved.start, saved.end)
+    }
+    const block = []
+    for (const original of [...authors, ...affiliations]) {
+      const saved = commented(
+        text.slice(original.start, original.end),
+        'original author information'
+      )
+      if (!text.includes(saved)) block.push(saved)
+    }
+    for (const full of splitNames(mapped.names)) {
+      const marks = findCommands(full, 'affil')
+        .flatMap(c => c.args[0].split(','))
+        .join(',')
+      let name = full
+      for (const c of findCommands(name, 'affil').reverse())
+        name = replaceSpan(name, c, '')
+      const email = mapped.correspondings.find(
+        c => plainName(c.name) === plainName(name)
+      )?.email
+      // ponytail: simple names only; preserve complex names whole and ask the
+      // author to check the split rather than guessing particles or macros.
+      const simple = /^([\p{L}\p{M}.'’-]+)\s+([\p{L}\p{M}.'’-]+)$/u.exec(
+        name.trim()
+      )
+      const saved = savedAuthors.find(a => copernicusName(a) === name.trim())
+      block.push(
+        `\\Author[${marks || '1'}]${email ? `[${email}]` : ''}${saved ? saved.parenthetical.map(p => `(${p})`).join('') : ''}{${saved ? saved.args[0] : simple ? simple[1] : ''}}{${saved ? saved.args[1] : simple ? simple[2] : name.trim()}}`
+      )
+    }
+    if (!mapped.names) block.push('\\Author[1]{=Given name=}{=Family name=}')
+    block.push(
+      ...(mapped.affiliations.length
+        ? mapped.affiliations.map(([id, place]) => `\\affil[${id}]{${place}}`)
+        : ['\\affil[1]{=Full institutional address=}'])
+    )
+    const unmatched = mapped.correspondings.filter(
+      c =>
+        !splitNames(mapped.names).some(n => plainName(n) === plainName(c.name))
+    )
+    for (const c of unmatched) {
+      const saved = commented(
+        `\\correspondingauthor{${c.name}}{${c.email}}`,
+        keptNote('AGU')
+      )
+      if (!text.includes(saved)) block.push(saved)
+    }
+    if (
+      !mapped.correspondings.length &&
+      !findKept(text, 'Copernicus', 'correspondence') &&
+      !findCommands(codeView(text), 'correspondence').length
+    )
+      block.push('\\correspondence{=Corresponding author and email address=}')
+    for (const c of [...authors, ...affiliations].sort(
+      (a, b) => b.start - a.start
+    ))
+      text = cut(text, c.start, c.end)
+    code = codeView(text)
+    const title = findCommands(code, 'title')[0]
+    if (!title) block.unshift('\\title{=Enter manuscript title here=}')
+    const make = findCommands(code, 'maketitle', NO_ARGS)[0]
+    const abstract = findEnvironment(code, 'abstract')
+    if (make && abstract && make.start > abstract.start) {
+      text = cut(text, make.start, make.end)
+      text = insertLinesBefore(
+        text,
+        findEnvironment(codeView(text), 'abstract').start,
+        [...block, '\\maketitle']
+      )
+    } else if (make) text = insertLinesBefore(text, make.start, block)
+    else
+      text = insertLinesAfter(text, beginDocument(code), [
+        ...block,
+        '\\maketitle',
+      ])
+    if (unmatched.length) {
+      const title = findCommands(codeView(text), 'title')[0]
+      const note = `\\thanks{${CORRESPONDENCE_NOTE}${unmatched.map(c => `${c.name} (\\texttt{${c.email}})`).join('; ')}}`
+      if (title && !title.args[0].includes(CORRESPONDENCE_NOTE))
+        text = replaceSpan(
+          text,
+          title,
+          `\\title${title.optional[0] ? `[${title.optional[0]}]` : ''}{${argumentText(text, title)}${note}}`
+        )
+    }
+    warnings.push(
+      'Check the given-name/family-name split, all affiliations, and correspondence details; original author declarations are retained in comments.'
+    )
+    for (const name of ['date']) {
+      for (let c; (c = findCommands(codeView(text), name)[0]); )
+        text = disable(text, c.start, c.end, keptNote('article'))
+    }
+    // Remove the small compatibility definition produced by AGU -> article.
+    for (const c of findCommands(codeView(text), 'providecommand', {
+      args: 1,
+    }).reverse()) {
+      if (c.args[0] !== '\\affil') continue
+      const rest = text.slice(c.end).match(/^\[1\]\{\\textsuperscript\{#1\}\}/)
+      if (rest)
+        text = disable(
+          text,
+          c.start,
+          c.end + rest[0].length,
+          'Copernicus defines affiliations'
+        )
+    }
+    changes.push(
+      'Converted title and author information to Copernicus commands'
+    )
+  }
+  code = codeView(text)
+  const dc = findCommands(code, 'documentclass')[0]
+  const keptClass = !native && findKept(text, 'Copernicus', 'documentclass')
+  const originalOptions = keptClass
+    ? findCommands(keptClass.command, 'documentclass')[0]?.optional[0]
+    : dc.optional[0]
+  const classOptions = (originalOptions ?? '')
+    .split(',')
+    .map(o => o.trim())
+    .filter(Boolean)
+  const extras =
+    (native || keptClass) && classOptions.some(o => o === 'gmd' || o === 'acp')
+      ? classOptions.filter(
+          o => !['gmd', 'acp', 'manuscript', 'noline'].includes(o)
+        )
+      : []
+  const desired = [template, 'manuscript', ...extras]
+  const alreadyCorrect =
+    native &&
+    classOptions.length === desired.length &&
+    desired.every(o => classOptions.includes(o))
+  const classLine = alreadyCorrect
+    ? text.slice(dc.start, dc.end)
+    : `\\documentclass[${desired.join(',')}]{copernicus}`
+  if (classOptions.includes('noline'))
+    warnings.push(
+      'Removed noline because review manuscripts require line numbers.'
+    )
+  if (text.slice(dc.start, dc.end) !== classLine) {
+    text = native
+      ? replaceSpan(text, dc, classLine)
+      : swapClass(text, {
+          line: classLine,
+          version: 'Copernicus',
+          from: 'article',
+        })
+    // An old retained class must not change the selected journal or review mode.
+    text = replaceSpan(
+      text,
+      findCommands(codeView(text), 'documentclass')[0],
+      classLine
+    )
+    changes.push(
+      `Document class: copernicus (${template.toUpperCase()}, manuscript)`
+    )
+  }
+  if (!native) {
+    for (const name of [
+      'runningtitle',
+      'runningauthor',
+      'received',
+      'pubdiscuss',
+      'revised',
+      'accepted',
+      'published',
+      'firstpage',
+      'deceased',
+      'equalcontrib',
+      'correspondence',
+      'noappendix',
+      'appendixfigures',
+      'appendixtables',
+    ]) {
+      for (let restored; (restored = restoreKept(text, 'Copernicus', name)); )
+        text = restored
+    }
+  }
+  code = codeView(text)
+  for (const use of findCommands(
+    code.slice(0, beginDocument(code)),
+    'usepackage|RequirePackage'
+  ).reverse()) {
+    const names = use.args[0].split(',').map(s => s.trim())
+    const conflict = names.filter(
+      n =>
+        [
+          'geometry',
+          'authblk',
+          'apacite',
+          'biblatex',
+          'natbib',
+          'lineno',
+          'hyperref',
+          'subcaption',
+        ].includes(n) &&
+        !(n === 'hyperref' && classOptions.includes('nohyperref'))
+    )
+    if (!conflict.length) continue
+    const kept = names.filter(n => !conflict.includes(n))
+    const command = text.startsWith('\\R', use.start)
+      ? '\\RequirePackage'
+      : '\\usepackage'
+    const options = use.optional.length ? `[${use.optional[0]}]` : ''
+    text = replaceSpan(
+      text,
+      use,
+      [
+        commented(
+          `${command}${options}{${conflict.join(',')}}`,
+          'Copernicus supplies layout, authors and citations; kept for the Copernicus article version',
+          text
+        ),
+        ...(kept.length ? [`${command}${options}{${kept.join(',')}}`] : []),
+      ].join('\n')
+    )
+    changes.push(`Disabled conflicting package(s): ${conflict.join(', ')}`)
+    if (conflict.includes('hyperref') || conflict.includes('subcaption'))
+      warnings.push(
+        'Copernicus supplies hyperlinks and figure layout. Review any custom hyperlink options or subcaption commands; the original package declarations are retained for the article version.'
+      )
+  }
+  code = codeView(text)
+  const legacyCorrespondence = findCommands(code, 'correspondence')[0]
+  const hasAuthorEmail = findCommands(code, 'Author', {
+    args: 2,
+    optionals: 2,
+  }).some(c => c.optional[1])
+  const correspondenceTitle = findCommands(code, 'title')[0]
+  if (
+    legacyCorrespondence &&
+    !legacyCorrespondence.args[0].startsWith('=') &&
+    !hasAuthorEmail &&
+    correspondenceTitle &&
+    !correspondenceTitle.args[0].includes(CORRESPONDENCE_NOTE)
+  ) {
+    text = replaceSpan(
+      text,
+      correspondenceTitle,
+      `\\title${correspondenceTitle.optional[0] ? `[${correspondenceTitle.optional[0]}]` : ''}{${argumentText(text, correspondenceTitle)}\\thanks{${CORRESPONDENCE_NOTE}${argumentText(text, legacyCorrespondence)}}}`
+    )
+    changes.push('Made unassociated correspondence visible in a title footnote')
+  }
+  code = codeView(text)
+  const titleCommand = findCommands(code, 'title')[0]
+  const shortTitle = titleCommand?.optional[0]
+  if (shortTitle) {
+    text = replaceSpan(
+      text,
+      titleCommand,
+      commented(
+        text.slice(titleCommand.start, titleCommand.end),
+        'original short title'
+      ) + `\n\\title{${argumentText(text, titleCommand)}}`
+    )
+    changes.push('Moved the short title to Copernicus running title')
+  }
+  const headerDefaults = {
+    title: '=Enter manuscript title here=',
+    runningtitle:
+      shortTitle || plainName(titleCommand?.args[0] ?? '') || '=Short title=',
+    runningauthor: '=Running author names=',
+    firstpage: '1',
+  }
+  for (const [name, value] of Object.entries(headerDefaults)) {
+    if (findCommands(codeView(text), name).length) continue
+    const make = findCommands(codeView(text), 'maketitle', NO_ARGS)[0]
+    text = make
+      ? insertLinesBefore(text, make.start, [`\\${name}{${value}}`])
+      : insertLinesAfter(text, beginDocument(codeView(text)), [
+          `\\${name}{${value}}`,
+        ])
+    changes.push(`Added \\${name}`)
+  }
+  if (
+    native &&
+    !findCommands(codeView(text), 'Author', { args: 2, optionals: 2 }).length &&
+    !findCommands(codeView(text), 'author').length &&
+    !/\\Author(?![A-Za-z@])/.test(codeView(text))
+  ) {
+    const make = findCommands(codeView(text), 'maketitle', NO_ARGS)[0]
+    const block = [
+      '\\Author[1]{=Given name=}{=Family name=}',
+      '\\affil[1]{=Full institutional address=}',
+    ]
+    text = make
+      ? insertLinesBefore(text, make.start, block)
+      : insertLinesAfter(text, beginDocument(codeView(text)), block)
+    changes.push('Added missing author and affiliation placeholders')
+  }
+  const cited = copernicusCitations(
+    text,
+    apacite || (!native && !packages.has('natbib') && !packages.has('biblatex'))
+  )
+  if (cited !== text) {
+    text = cited
+    changes.push('Converted citations to natbib syntax')
+  }
+  code = codeView(text)
+  const resources = findCommands(code, 'addbibresource')
+  if (resources.length) {
+    const files = resources.map(r => r.args[0].trim().replace(/\.bib$/i, ''))
+    for (const c of findCommands(code, 'printbibliography', {
+      args: 0,
+    }).reverse())
+      text = replaceSpan(text, c, `\\bibliography{${files.join(',')}}`)
+    for (const c of findCommands(codeView(text), 'addbibresource').reverse())
+      text = disable(text, c.start, c.end, 'Copernicus uses BibTeX')
+    if (files.some(f => /\s/.test(f)))
+      warnings.push(
+        'BibTeX filenames must not contain spaces; rename the bibliography files before compiling.'
+      )
+    if (!findCommands(codeView(text), 'bibliography').length)
+      warnings.push(
+        `Add \\bibliography{${files.join(',')}} where the references should appear.`
+      )
+    changes.push('Converted biblatex resources to BibTeX')
+  }
+  code = codeView(text)
+  for (const c of findCommands(code, 'bibliographystyle').reverse()) {
+    if (c.args[0] === 'copernicus') continue
+    text = replaceSpan(
+      text,
+      c,
+      commented(text.slice(c.start, c.end), keptNote('article'), text) +
+        '\n\\bibliographystyle{copernicus}'
+    )
+    changes.push('Bibliography style: copernicus')
+  }
+  code = codeView(text)
+  const bib = findCommands(code, 'bibliography')[0]
+  if (bib && !findCommands(code, 'bibliographystyle').length) {
+    text = insertLinesBefore(text, bib.start, [
+      '\\bibliographystyle{copernicus}',
+    ])
+    changes.push('Bibliography style: copernicus')
+  }
+  // Recognize existing ordinary end sections; retain their actual contents.
+  const unresolvedStatements = new Set()
+  for (const [command, label] of Object.entries(COP_STATEMENTS)) {
+    const aliases =
+      command === 'codedataavailability'
+        ? /^(?:(?:code and data|data and code) availability(?: statement)?|open research(?: section)?)$/i
+        : command === 'competinginterests'
+          ? CONFLICT_TITLE
+          : new RegExp(`^${label.replace(/s$/, 's?')}(?: statement)?$`, 'i')
+    let from = beginDocument(codeView(text))
+    for (;;) {
+      code = codeView(text)
+      const heading = findCommands(code, 'section', { from }).find(c =>
+        aliases.test(clean(c.args[0]))
+      )
+      if (!heading) break
+      const end = sectionEnd(code, heading.end)
+      const content = text.slice(heading.end, end).trim()
+      if (/^\\(?:input|include)(?![A-Za-z@])/.test(code.slice(end))) {
+        warnings.push(
+          `${label} reaches an included file. Its section was retained unchanged because the boundary is uncertain; review it manually.`
+        )
+        unresolvedStatements.add(command)
+        from = end + 1
+        continue
+      }
+      text =
+        text.slice(0, heading.start) +
+        `\\${command}{${content}\n}\n\n` +
+        text.slice(end)
+      changes.push(`Converted ${label} to Copernicus markup`)
+      from = heading.start + 1
+    }
+  }
+  // GMD requires a combined section; ACP accepts separate code/data sections.
+  if (template === 'gmd') {
+    code = codeView(text)
+    const availability = findCommands(
+      code,
+      'codeavailability|dataavailability|codedataavailability'
+    )
+    if (
+      availability.some(
+        c => !text.startsWith('\\codedataavailability', c.start)
+      ) ||
+      availability.length > 1
+    ) {
+      if (
+        !availability.some(
+          c =>
+            text.startsWith('\\codeavailability', c.start) ||
+            text.startsWith('\\codedataavailability', c.start)
+        )
+      )
+        warnings.push(
+          'GMD requires code as well as data availability. Complete the combined statement with any missing code archive, licence or restriction details.'
+        )
+      const contents = availability
+        .map(c => argumentText(text, c).trim())
+        .join('\n\n')
+      for (const c of availability.slice(1).reverse())
+        text = cut(text, c.start, c.end)
+      // Keep the first statement's position: an ensuing \input may contain
+      // appendices whose structure is deliberately outside this converter.
+      text = replaceSpan(
+        text,
+        availability[0],
+        `\\codedataavailability{${contents}\n}`
+      )
+      changes.push(
+        'Combined code and data availability without discarding either statement'
+      )
+    }
+  }
+  code = codeView(text)
+  const required = [
+    template === 'gmd' ? 'codedataavailability' : 'dataavailability',
+    'authorcontribution',
+    'competinginterests',
+  ]
+  for (const name of required) {
+    code = codeView(text)
+    if (
+      findCommands(code, name).length ||
+      unresolvedStatements.has(name) ||
+      (name === 'codedataavailability' &&
+        ['codeavailability', 'dataavailability'].some(n =>
+          unresolvedStatements.has(n)
+        )) ||
+      (name === 'dataavailability' &&
+        findCommands(code, 'codedataavailability').length)
+    )
+      continue
+    text = insertLinesBefore(
+      text,
+      Math.min(
+        copernicusTail(text, name.includes('availability')),
+        name === 'authorcontribution'
+          ? (findCommands(code, 'competinginterests')[0]?.start ?? Infinity)
+          : Infinity
+      ),
+      [`\\${name}{${COP_PLACEHOLDERS[name]}}`, '']
+    )
+    changes.push(`Added ${COP_STATEMENTS[name]} placeholder`)
+  }
+  // Acknowledgements use the class environment, preserving the complete section.
+  code = codeView(text)
+  const ack = findHeading(code, ACKNOWLEDGMENTS_TITLE)
+  if (ack) {
+    const end = sectionEnd(code, ack.end)
+    if (!/^\\(?:input|include)(?![A-Za-z@])/.test(code.slice(end))) {
+      text =
+        text.slice(0, ack.start) +
+        `\\begin{acknowledgements}\n${text.slice(ack.end, end).trim()}\n\\end{acknowledgements}\n\n` +
+        text.slice(end)
+      changes.push('Converted acknowledgements to Copernicus markup')
+    } else
+      warnings.push(
+        'Acknowledgements reaches an included file; its section was retained for manual review.'
+      )
+  }
+  for (;;) {
+    code = codeView(text)
+    const availability = findCommands(
+      code,
+      'codeavailability|dataavailability|codedataavailability'
+    ).find(c => {
+      const tail = copernicusTail(text, true)
+      const remaining = code.slice(c.end, tail)
+      return (
+        c.start > tail ||
+        (!/\\(?:input|include)(?![A-Za-z@])/.test(remaining) &&
+          /\\(?:section|conclusions|introduction)(?![A-Za-z@])/.test(remaining))
+      )
+    })
+    if (availability) {
+      const statement = text.slice(availability.start, availability.end)
+      text = cut(text, availability.start, availability.end)
+      text = insertLinesBefore(text, copernicusTail(text, true), [
+        statement,
+        '',
+      ])
+      changes.push(
+        'Moved code and data availability before appendices and declarations'
+      )
+    } else break
+  }
+  // Existing declarations need the same ordering as newly inserted placeholders.
+  for (const name of ['authorcontribution', 'competinginterests']) {
+    code = codeView(text)
+    for (const c of findCommands(code, name).reverse()) {
+      if (c.start <= copernicusTail(text)) continue
+      const statement = text.slice(c.start, c.end)
+      text = cut(text, c.start, c.end)
+      text = insertLinesBefore(text, copernicusTail(text), [statement, ''])
+      changes.push(`Moved ${COP_STATEMENTS[name]} before acknowledgements`)
+    }
+  }
+  code = codeView(text)
+  const appendix = findCommands(code, 'appendix', NO_ARGS)[0]
+  const declarations = findCommands(
+    code,
+    'authorcontribution|competinginterests'
+  )[0]
+  if (
+    appendix &&
+    declarations &&
+    declarations.start > appendix.start &&
+    !findCommands(code, 'noappendix', NO_ARGS).some(
+      c => c.start > appendix.start && c.start < declarations.start
+    )
+  ) {
+    text = insertLinesBefore(text, declarations.start, ['\\noappendix', ''])
+    changes.push('Ended appendix numbering before author declarations')
+  }
+  code = codeView(text)
+  if (!findEnvironment(code, 'abstract')) {
+    const make = findCommands(code, 'maketitle', NO_ARGS)[0]
+    text = insertLinesAfter(text, make?.end ?? beginDocument(code), [
+      '\\begin{abstract}',
+      '=Write the abstract here=',
+      '\\end{abstract}',
+    ])
+    changes.push('Added abstract placeholder')
+  }
+  code = codeView(text)
+  if (native && !findCommands(code, 'maketitle', NO_ARGS).length) {
+    text = insertLinesBefore(
+      text,
+      findEnvironment(code, 'abstract')?.start ?? beginDocument(code) + 16,
+      ['\\maketitle']
+    )
+    changes.push('Added \\maketitle')
+  }
+  const placed = placeJournalSections(text)
+  if (placed !== text) {
+    text = placed
+    changes.push('Kept AGU sections in the main text before conclusions')
+  }
+  if (text === before) return { text, changes: [], warnings }
+  return { text, changes, warnings }
+}
+
+/** Insert end matter before acknowledgements/references; GMD availability precedes appendices. */
+function copernicusTail(text, beforeAppendix = false) {
+  const code = codeView(text)
+  const from = beginDocument(code)
+  const subStart = findCommands(code, 'begin')
+    .filter(c => c.args[0] === 'subappendices')
+    .at(-1)?.start
+  const subappendices =
+    subStart == null ? null : findEnvironment(code, 'subappendices', subStart)
+  const terminalSubappendices =
+    subappendices &&
+    !/\\(?:section(?!\*)|introduction|conclusions)(?![A-Za-z@])/.test(
+      code.slice(subappendices.end)
+    )
+  const candidates = [
+    code.indexOf('\\end{document}'),
+    findCommands(code, 'bibliography|bibliographystyle', { from })[0]?.start,
+    findEnvironment(code, 'thebibliography')?.start,
+    findEnvironment(code, 'acknowledgements')?.start,
+    findHeading(code, ACKNOWLEDGMENTS_TITLE)?.start,
+  ]
+  if (beforeAppendix)
+    candidates.push(
+      findCommands(code, 'appendix', NO_ARGS)[0]?.start,
+      findEnvironment(code, 'appendices')?.start,
+      terminalSubappendices ? subappendices.start : undefined,
+      findCommands(code, 'authorcontribution|competinginterests')[0]?.start
+    )
+  return Math.min(
+    ...candidates.filter(n => n != null && n >= from),
+    text.length
+  )
+}
+
+const CORRESPONDENCE_NOTE = 'Correspondence requiring author matching: '
+const copernicusName = c =>
+  [c.parenthetical[0], ...c.args, c.parenthetical[1]].filter(Boolean).join(' ')
+
+function copernicusToArticle(text, journalBridge = false) {
+  const changes = ['Converted Copernicus manuscript to standard article'],
+    warnings = []
+  // Only untouched placeholders that we introduced disappear.
+  for (const [name, value] of Object.entries(COP_PLACEHOLDERS))
+    text = text.replace(`\\${name}{${value}}`, '')
+  let code = codeView(text)
+  const authors = findCommands(code, 'Author', { args: 2, optionals: 2 })
+  const affils = findCommands(code, 'affil')
+  const authorLines = authors.map(
+    c =>
+      `\\author${c.optional[0] ? `[${c.optional[0]}]` : ''}{${[c.parenthetical[0], argumentText(text, c, 0), argumentText(text, c, 1), c.parenthetical[1]].filter(Boolean).join(' ')}${c.optional[1] ? `\\thanks{Corresponding author: \\texttt{${c.optional[1]}}}` : ''}}`
+  )
+  for (const author of authors) {
+    const saved = commented(
+      text.slice(author.start, author.end),
+      keptNote('Copernicus')
+    )
+    if (!text.includes(saved)) authorLines.unshift(saved)
+  }
+  authorLines.push(
+    ...affils.map(
+      c =>
+        `\\affil${c.optional[0] ? `[${c.optional[0]}]` : ''}{${argumentText(text, c)}}`
+    )
+  )
+  for (const c of [...authors, ...affils].sort((a, b) => b.start - a.start))
+    text = cut(text, c.start, c.end)
+  if (authorLines.length)
+    text = insertLinesBefore(
+      text,
+      findCommands(codeView(text), 'maketitle', NO_ARGS)[0]?.start ??
+        copernicusTail(text),
+      authorLines
+    )
+  for (const name of [
+    'runningtitle',
+    'runningauthor',
+    'received',
+    'pubdiscuss',
+    'revised',
+    'accepted',
+    'published',
+    'firstpage',
+    'deceased',
+    'equalcontrib',
+  ]) {
+    for (const c of findCommands(codeView(text), name).reverse())
+      text = disable(text, c.start, c.end, keptNote('Copernicus'))
+  }
+  for (const c of findCommands(codeView(text), 'correspondence').reverse()) {
+    if (c.args[0] === '=Corresponding author and email address=')
+      text = cut(text, c.start, c.end)
+    else {
+      text = disable(text, c.start, c.end, keptNote('Copernicus'))
+      if (!authors.some(a => a.optional[1]))
+        warnings.push(
+          'The Copernicus correspondence declaration is retained in comments for switching back; add the correspondence details to the article author notes.'
+        )
+    }
+  }
+  for (const [name, label] of Object.entries(COP_STATEMENTS)) {
+    for (const c of findCommands(codeView(text), name).reverse())
+      text = replaceSpan(
+        text,
+        c,
+        `\\section*{${label}}\n${argumentText(text, c)}\n`
+      )
+  }
+  for (const c of findCommands(codeView(text), 'specialsection', {
+    args: 2,
+  }).reverse())
+    text = replaceSpan(
+      text,
+      c,
+      `\\section*{${argumentText(text, c, 0)}}\n${argumentText(text, c, 1)}\n`
+    )
+  for (const [name, label] of [
+    ['introduction', 'Introduction'],
+    ['conclusions', 'Conclusions'],
+  ]) {
+    for (const c of findCommands(codeView(text), name, { args: 0 }).reverse())
+      text = replaceSpan(text, c, `\\section{${c.optional[0] || label}}`)
+  }
+  for (const env of ['acknowledgements']) {
+    for (const c of findCommands(codeView(text), 'begin|end').reverse()) {
+      if (c.args[0] !== env) continue
+      text = replaceSpan(
+        text,
+        c,
+        text.startsWith('\\begin', c.start)
+          ? '\\section*{Acknowledgements}'
+          : ''
+      )
+    }
+  }
+  for (const c of findCommands(
+    codeView(text),
+    'noappendix|appendixfigures|appendixtables',
+    NO_ARGS
+  ).reverse())
+    text = disable(text, c.start, c.end, keptNote('Copernicus'))
+  text = swapClass(text, {
+    line: '\\documentclass{article}',
+    version: 'article',
+    from: 'Copernicus',
+  })
+  for (let back; (back = restoreKept(text, 'article', 'date')); ) text = back
+  // Restore compatible article packages only: apacite/biblatex would conflict
+  // with the natbib citations now in the manuscript.
+  for (;;) {
+    const kept = findKept(
+      text,
+      'Copernicus article',
+      'usepackage|RequirePackage'
+    )
+    if (!kept) break
+    const declaration = findCommands(
+      kept.command,
+      'usepackage|RequirePackage'
+    )[0]
+    const names = declaration?.args[0].split(',') ?? []
+    const options = declaration?.optional[0]
+      ? `[${declaration.optional[0]}]`
+      : ''
+    const compatible = names
+      .map(n => n.trim())
+      .filter(n => !['apacite', 'biblatex'].includes(n))
+    text = replaceSpan(
+      text,
+      kept,
+      commented(kept.command, 'original package declaration', text) +
+        (compatible.length
+          ? `\n\\usepackage${options}{${compatible.join(',')}}`
+          : '')
+    )
+  }
+  code = codeView(text)
+  const have = loadedPackages(code)
+  const savedStyle = findKept(text, 'article', 'bibliographystyle')
+  const savedStyleName = savedStyle
+    ? findCommands(savedStyle.command, 'bibliographystyle')[0]?.args[0]
+    : null
+  const numericStyle = [
+    'plain',
+    'abbrv',
+    'unsrt',
+    'ieeetr',
+    'acm',
+    'siam',
+    'alpha',
+  ].includes(savedStyleName)
+  const compatibleStyle =
+    savedStyle &&
+    !/^(?:apacite|agu)/.test(savedStyleName) &&
+    (numericStyle || /nat$/.test(savedStyleName) || have.has('natbib'))
+  const needed = [
+    'natbib',
+    ...(journalBridge ? [] : ['graphicx', 'amsmath', 'amssymb', 'xcolor']),
+    ...(authorLines.length ? ['authblk'] : []),
+  ].filter(n => !have.has(n))
+  text = insertLinesAfter(
+    text,
+    findCommands(code, 'documentclass')[0].start,
+    needed.map(
+      n =>
+        `\\usepackage${n === 'natbib' && numericStyle ? '[numbers]' : ''}{${n}}`
+    )
+  )
+  // Adding packages above moved the saved line; find it again before cutting.
+  const styleLine = findKept(text, 'article', 'bibliographystyle')
+  if (compatibleStyle) text = cut(text, styleLine.start, styleLine.end)
+  else if (savedStyle)
+    warnings.push(
+      `The original bibliography style ${savedStyleName} is retained in comments; plainnat is used for the converted citations.`
+    )
+  for (const c of findCommands(codeView(text), 'bibliographystyle').reverse()) {
+    if (c.args[0] === 'copernicus')
+      text = replaceSpan(
+        text,
+        c,
+        compatibleStyle ? savedStyle.command : '\\bibliographystyle{plainnat}'
+      )
+  }
+  if (!findCommands(codeView(text), 'bibliographystyle').length) {
+    const bib = findCommands(codeView(text), 'bibliography')[0]
+    if (bib)
+      text = insertLinesBefore(text, bib.start, [
+        compatibleStyle ? savedStyle.command : '\\bibliographystyle{plainnat}',
+      ])
   }
   return { text, changes, warnings }
 }

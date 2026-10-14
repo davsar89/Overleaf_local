@@ -28,7 +28,11 @@ import { signalWithTimeout } from '@/utils/abort-signal'
 import { formatDate } from '@/utils/dates'
 import { debugConsole } from '@/utils/debugging'
 
-type Template = 'article' | 'agu'
+type Template = 'article' | 'agu' | 'gmd' | 'acp'
+const copernicusNames = {
+  gmd: 'Geoscientific Model Development (GMD)',
+  acp: 'Atmospheric Chemistry and Physics (ACP)',
+}
 
 type TemplateChange = { id: string; description: string; createdAt: string }
 
@@ -48,6 +52,7 @@ type TemplateState = {
   targets: Record<Template, Target> | null
   // for an AGU main document: what differs from AGU's template
   corrections: string[] | null
+  warnings: string[]
   journals: string[]
   lastChange: TemplateChange | null
 }
@@ -100,6 +105,8 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
   useEffect(() => {
     load()
       .then(({ current, journals }) => {
+        if (current?.template === 'gmd' || current?.template === 'acp')
+          setTemplate(current.template)
         // AGU is preselected: to switch to it, or to correct the document
         if (current?.journal && journals.includes(current.journal)) {
           setJournal(current.journal)
@@ -166,39 +173,41 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
     journal,
     journalText,
   }: NonNullable<TemplateState['current']>) =>
-    template === 'agu'
-      ? [
-          documentClass === 'agujournal2019'
-            ? t('agu_journal')
-            : `${t('agu_journal')} (${documentClass})`,
-          // as written, when that is not AGU's name ("GRL")
-          journal && journalText !== journal
-            ? `${journal} (“${journalText}”)`
-            : (journal ?? journalText),
-        ]
-          .filter(Boolean)
-          .join(' · ')
-      : documentClass === 'article'
-        ? t('standard_article')
-        : `\\documentclass{${documentClass ?? ''}}`
+    template === 'gmd' || template === 'acp'
+      ? copernicusNames[template]
+      : template === 'agu'
+        ? [
+            documentClass === 'agujournal2019'
+              ? t('agu_journal')
+              : `${t('agu_journal')} (${documentClass})`,
+            // as written, when that is not AGU's name ("GRL")
+            journal && journalText !== journal
+              ? `${journal} (“${journalText}”)`
+              : (journal ?? journalText),
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : documentClass === 'article'
+          ? t('standard_article')
+          : `\\documentclass{${documentClass ?? ''}}`
   // an AGU document's corrections, listed when its own journal is chosen
   const corrections =
-    template === 'agu' &&
-    current?.template === 'agu' &&
-    current.journal === journal
+    current?.template === template &&
+    (template !== 'agu' || current.journal === journal)
       ? state?.corrections
       : null
-  const nothingToDo =
-    template === 'agu' ? corrections?.length === 0 : current?.template !== 'agu'
+  const nothingToDo = corrections?.length === 0
   const summary = nothingToDo
     ? null
-    : template === 'article'
-      ? t('template_switch_to_article_summary')
-      : current?.template !== 'agu'
-        ? t('template_switch_to_agu_summary')
-        : corrections
-          ? null
-          : t('template_switch_correct_summary')
+    : template === 'gmd' || template === 'acp'
+      ? t('template_switch_to_copernicus_summary')
+      : template === 'article'
+        ? t('template_switch_to_article_summary')
+        : current?.template !== 'agu'
+          ? t('template_switch_to_agu_summary')
+          : corrections
+            ? null
+            : t('template_switch_correct_summary')
   const target = state?.targets?.[template]
   const where =
     nothingToDo || !target || !state?.rootDocPath
@@ -215,7 +224,7 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
     !busy &&
     current != null &&
     !nothingToDo &&
-    (template === 'article' || journal !== '')
+    (template !== 'agu' || journal !== '')
 
   return (
     <>
@@ -248,15 +257,19 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
                   </>
                 }
               />
-              {outcome.warnings.length > 0 && (
+              {outcome.warnings.some(
+                warning => !state?.warnings?.includes(warning)
+              ) && (
                 <Notification
                   type="warning"
                   title={t('template_change_warnings')}
                   content={
                     <ul className="mb-0">
-                      {outcome.warnings.map(warning => (
-                        <li key={warning}>{warning}</li>
-                      ))}
+                      {outcome.warnings
+                        .filter(warning => !state?.warnings?.includes(warning))
+                        .map(warning => (
+                          <li key={warning}>{warning}</li>
+                        ))}
                     </ul>
                   }
                 />
@@ -306,7 +319,54 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
                 checked={template === 'agu'}
                 onChange={() => setTemplate('agu')}
               />
+              <OLFormCheckbox
+                type="radio"
+                id="journal-template-copernicus"
+                name="journal-template"
+                label="EGU / Copernicus"
+                checked={template === 'gmd' || template === 'acp'}
+                onChange={() => setTemplate('gmd')}
+              />
             </OLFormGroup>
+            {(template === 'gmd' || template === 'acp') && (
+              <>
+                <OLFormGroup controlId="journal-template-copernicus-journal">
+                  <OLFormLabel>{t('journal')}</OLFormLabel>
+                  <OLFormSelect
+                    value={template}
+                    onChange={event =>
+                      setTemplate(event.target.value as 'gmd' | 'acp')
+                    }
+                  >
+                    {Object.entries(copernicusNames).map(([id, name]) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </OLFormSelect>
+                </OLFormGroup>
+                <p>
+                  {t(
+                    template === 'gmd'
+                      ? 'template_gmd_guidance'
+                      : 'template_acp_guidance'
+                  )}
+                </p>
+                <p>
+                  <a
+                    href={
+                      template === 'gmd'
+                        ? 'https://www.geoscientific-model-development.net/submission.html#manuscriptcomposition'
+                        : 'https://www.atmospheric-chemistry-and-physics.net/submission.html#manuscriptcomposition'
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {t('template_submission_instructions')}
+                  </a>
+                </p>
+              </>
+            )}
             {template === 'agu' && (
               <OLFormGroup controlId="journal-template-journal">
                 <OLFormLabel>{t('journal')}</OLFormLabel>
@@ -336,12 +396,28 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
                   </ul>
                 </>
               ) : (
-                <p>{t('template_follows_agu')}</p>
+                <p>
+                  {t(
+                    template === 'agu'
+                      ? 'template_follows_agu'
+                      : 'template_switch_nothing_to_do'
+                  )}
+                </p>
               ))}
-            {template === 'article' && nothingToDo && (
-              <p>{t('template_switch_nothing_to_do')}</p>
-            )}
             {summary && <p>{summary}</p>}
+            {!!state.warnings?.length && (
+              <Notification
+                type="warning"
+                title={t('template_change_warnings')}
+                content={
+                  <ul className="mb-0" data-testid="template-current-warnings">
+                    {state.warnings.map(warning => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                }
+              />
+            )}
             {where && <p className="small text-muted">{where}</p>}
             {state.lastChange && (
               <div className="border-top pt-3">
@@ -418,6 +494,7 @@ const JournalTemplateModal = memo(function JournalTemplateModal({
   return (
     <OLModal
       animation
+      scrollable
       show={show}
       onHide={handleHide}
       id="journal-template-modal"
