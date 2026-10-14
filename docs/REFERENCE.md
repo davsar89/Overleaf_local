@@ -152,9 +152,18 @@ together, and what each check covers.
   converter does not certify submission compliance or rewrite included source files.
 - Version 0.1.7 preserves Copernicus author prefixes/suffixes and displays unmatched
   correspondence in a title footnote for manual association. Filled AGU sections move
-  into the main text before Conclusions and return to AGU front matter on switching back.
+  into the main text before Conclusions (also a "Summary and conclusions" or
+  "Conclusions, ..." heading) and return to AGU front matter on switching back.
   Availability subsections move with their parent; uncertain included-file boundaries
   stay intact with warnings. Existing declarations are placed before acknowledgements.
+- Each journal's no-conflict sentence becomes the other's when switching ("The authors
+  declare that they have no conflict of interest." / "The authors declare there are no
+  conflicts of interest for this manuscript."). Back in AGU, Open Research follows the
+  appendices, as in AGU's template. After the first round trip, switching back and forth
+  again changes nothing (GMD can settle one round later, moving a kept comment once).
+- Warnings also name GMD's rules that have no safe automatic fix: initials instead of full
+  first names, `{\rm ...}`-style font switches, citations in the abstract; and for AGU,
+  footnotes outside affiliations and tables.
 - Review warnings persist when reopening the dialog or making no automatic changes.
   “No automatic changes needed” is not a compliance assessment. See
   [remaining limits and workarounds](../REMAINING-LIMITATIONS.md), including unsupported
@@ -171,6 +180,8 @@ together, and what each check covers.
 
 Sources checked 2026-10-14:
 https://www.geoscientific-model-development.net/submission.html#manuscriptcomposition
+https://www.agu.org/publications/authors/journals/text-graphics-requirements
+https://www.agu.org/publications/authors/journals/submission-checklists
 https://www.geoscientific-model-development.net/about/manuscript_types.html
 https://www.geoscientific-model-development.net/policies/code_and_data_policy.html
 https://www.atmospheric-chemistry-and-physics.net/submission.html#manuscriptcomposition
@@ -192,18 +203,34 @@ The existing AGU behavior is described below.
   the switch back; unfilled placeholders go again.
 - AGU documents get a short preamble fix: `agujournal2019` predates LaTeX 2026-06, which
   broke its tables, and its apacite citations fail when `hyperref` is loaded.
+- Only a document that was never AGU gets the template's package lines (`url`, `lineno`,
+  `[inline]{trackchanges}`, `soul`). One that comes back from GMD, ACP or article keeps its
+  own preamble: early `agujournal2019.cls` versions (January 2019) load `trackchanges`
+  themselves, and loading it again with `[inline]` is an "Option clash". The bundled class
+  is AGU's current one (April 2019, the class in AGU's September 2025 download).
 - A document that is already AGU, or a variant of it, is recognised and corrected: the
   older `agujournal` class and AGUTeX (`\altaffilmark`); journal names written as "GRL" or
   "Journal of Geophysical Research: Oceans"; `\author`/`\maketitle` inside the AGU class;
   natbib or a second apacite load; an old `\bibliographystyle`; extra `\journalname`
   lines; and missing required parts (key points, Open Research, conflict of interest, and
-  a Plain Language Summary where the journal asks for one). The dialog lists what it
-  would correct; the corrections go to the `_agu` file.
+  a Plain Language Summary where the journal asks for one: the journals named on AGU's
+  submission checklist and text requirements page, more than the template's comment
+  lists). The dialog lists what it would correct; the corrections go to the `_agu` file.
 - amsart, revtex and beamer title commands (`\address`, `\email`, frames) aren't mapped:
   such documents need manual edits before they compile as AGU.
 - Before a switch overwrites a file, it adds a History label. **Revert** in the same
   dialog restores that file's text from before the latest switch (later edits to it are
   undone too; History keeps every version).
+
+**Tools > Export with inline bibliography**
+
+- Writes `main_submit.tex` next to the main document (`main_agu.tex` →
+  `main_agu_submit.tex`): the main document with the last compile's `.bbl` in place of
+  `\bibliography`, which is commented out with `\bibliographystyle`. This is the single
+  `.tex` option in AGU's LaTeX submission guidelines; the main document keeps
+  `\bibliography{refs.bib}` for writing. Running it again replaces the earlier export.
+- Compile first: it uses the bibliography of the last compile. A biblatex bibliography or
+  a document without `\bibliography` gets a message instead.
 
 **Tools > Publication units (AGU)**
 

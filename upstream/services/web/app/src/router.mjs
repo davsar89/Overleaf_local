@@ -784,6 +784,11 @@ async function initialize(webRouter, privateApiRouter, publicApiRouter) {
     AuthorizationMiddleware.ensureUserCanWriteProjectContent,
     JournalTemplateController.revert
   )
+  webRouter.post(
+    '/project/:Project_id/journal-template/export',
+    AuthorizationMiddleware.ensureUserCanWriteProjectContent,
+    JournalTemplateController.exportInlineBibliography
+  )
   webRouter.get(
     '/project/:Project_id/wordcount',
     AuthorizationMiddleware.ensureUserCanReadProject,

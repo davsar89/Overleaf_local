@@ -82,6 +82,8 @@ Then open **Local Overleaf Desktop** from the applications menu, or run
 
 - **Tools > Change template** converts a paper between a standard article, AGU journals, and EGU/Copernicus (GMD or ACP),
   and back, into a new file next to the original.
+- **Tools > Export with inline bibliography** writes `main_submit.tex`: the paper with the
+  last compile's bibliography written in, for submission as one `.tex` (as AGU accepts).
 - **Tools > Publication units (AGU)** estimates the paper's publication units.
 
 **Desktop**

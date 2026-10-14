@@ -21,6 +21,7 @@ import useIsNetworkStalled from '@/features/ide-react/hooks/use-is-network-stall
 import WordCountModal from '@/features/word-count-modal/components/word-count-modal'
 import JournalTemplateModal from '@/features/journal-tools/components/journal-template-modal'
 import PublicationUnitsModal from '@/features/journal-tools/components/publication-units-modal'
+import { useExportInlineBibliography } from '@/features/journal-tools/hooks/use-export-inline-bibliography'
 import { GitCommands } from '@/features/git-sync/components/git-commands'
 import { isSplitTestEnabled } from '@/utils/splitTestUtils'
 import { useDetachCompileContext as useCompileContext } from '@/shared/context/detach-compile-context'
@@ -55,6 +56,7 @@ export const ToolbarMenuBar = () => {
     useState(false)
   const [showPublicationUnitsModal, setShowPublicationUnitsModal] =
     useState(false)
+  const exportInlineBibliography = useExportInlineBibliography()
   const openProject = useOpenProject()
   const location = useLocation()
 
@@ -110,6 +112,13 @@ export const ToolbarMenuBar = () => {
       },
       {
         type: 'command',
+        label: t('export_inline_bibliography'),
+        disabled: isDisabledDueToNetworkStall,
+        handler: exportInlineBibliography,
+        id: 'export_inline_bibliography',
+      },
+      {
+        type: 'command',
         label: t('back_to_your_projects'),
         // desktop: the start screen (projects, New project), like the logo's link
         handler: () => location.assign('/project'),
@@ -124,6 +133,7 @@ export const ToolbarMenuBar = () => {
       anonymous,
       isDisabledDueToNetworkStall,
       location,
+      exportInlineBibliography,
     ]
   )
   const fileMenuStructure: MenuStructure = useMemo(
@@ -253,7 +263,11 @@ export const ToolbarMenuBar = () => {
     () => [
       {
         id: 'tools-journal',
-        children: ['journal_template', 'publication_units'],
+        children: [
+          'journal_template',
+          'publication_units',
+          'export_inline_bibliography',
+        ],
       },
       { id: 'tools-git', children: ['git_sync', 'git_settings', 'git_setup'] },
     ],

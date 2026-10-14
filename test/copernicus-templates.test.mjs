@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import {convertDocument, detectTemplate, templateFileName, TEMPLATES} from '../upstream/services/web/app/src/Features/JournalTemplates/JournalTemplateConverter.mjs'
+import {convertDocument, detectTemplate, inlineBibliography, templateFileName, TEMPLATES} from '../upstream/services/web/app/src/Features/JournalTemplates/JournalTemplateConverter.mjs'
 
 const nativeAgu = fs.readFileSync(new URL('fixtures/copernicus/native-agu.tex', import.meta.url), 'utf8')
 const nativeGmd = fs.readFileSync(new URL('fixtures/copernicus/native-gmd.tex', import.meta.url), 'utf8')
@@ -425,4 +425,52 @@ test('numeric bibliography styles return with numeric natbib mode',()=>{
     assert.ok(back.includes(`\n\\bibliographystyle{${style}}\n`))
     assert.ok(back.includes('Text \\citep{einstein1905}.'))
   }
+})
+
+const AGU_NONE='The authors declare there are no conflicts of interest for this manuscript.', COP_NONE='The authors declare that they have no conflict of interest.'
+// An AGU paper with a longer Conclusions heading and an appendix before Open Research
+const aguPaper=nativeAgu.replace('\\section{Conclusions}','\\section{Conclusions, further discussion and future work}')
+  .replace(/\\section\*\{Open Research Section\}[^]*?\\acknowledgments/,'\\appendix\n\\section{Derivation}\nAPPENDIXTOKEN derives it.\n\n\\section*{Open Research}\nARCHIVETOKEN gives code and data access.\n\n\\section*{Acknowledgments}')
+for (const journal of ['gmd','acp']) test(`${journal}: switching an AGU paper back and forth keeps each journal's order and stops changing`, () => {
+  const agu=[aguPaper], other=[]
+  for (let i=0;i<3;i++){other.push(switchTo(agu.at(-1),journal).text);agu.push(switchTo(other.at(-1),'agu').text)}
+  assert.equal(other[2],other[1]); assert.equal(agu[3],agu[2])
+  const cop=active(other[0]), back=active(agu[1])
+  assert.ok(cop.indexOf('\\section{Plain Language Summary}')<cop.indexOf('\\section{Conclusions, further'))
+  assert.ok(cop.indexOf('\\section{Conclusions, further')<cop.indexOf('\\codedataavailability') && cop.indexOf('\\codedataavailability')<cop.indexOf('\\appendix'))
+  assert.ok(cop.includes(`\\competinginterests{=Declare all competing interests, or: ${COP_NONE}=}`))
+  // the template's trackchanges would clash with older agujournal2019 classes, which load it
+  assert.doesNotMatch(back,/trackchanges|\\usepackage\{soul\}|=Declare all competing/)
+  const order=['\\appendix','\\section*{Open Research Section}','\\section*{Conflict of Interest disclosure}','\\acknowledgments'].map(s=>back.indexOf(s))
+  assert.ok(!order.includes(-1)); assert.deepEqual(order,[...order].sort((a,b)=>a-b))
+})
+test('native GMD switching stops changing after one round; no-conflict sentences swap', () => {
+  const gmd=[nativeGmd], agu=[]
+  for (let i=0;i<3;i++){agu.push(switchTo(gmd.at(-1),'agu').text);gmd.push(switchTo(agu.at(-1),'gmd').text)}
+  assert.equal(agu[2],agu[1]); assert.equal(gmd[3],gmd[2])
+  const g=switchTo(nativeAgu.replace('CONFLICTTOKEN gives the actual declaration.',AGU_NONE),'gmd').text
+  assert.ok(g.includes('\\competinginterests{'+COP_NONE))
+  assert.ok(switchTo(g,'agu').text.includes('\\section*{Conflict of Interest disclosure}\n'+AGU_NONE))
+  // version 0.1.7's untouched placeholder goes on the way back too
+  const old=switchTo(nativeGmd.replace(/\\competinginterests\{[^}]*\}/,'\\competinginterests{=Declare all competing interests, or explicitly state that there are none=}'),'agu').text
+  assert.doesNotMatch(old,/=Declare all competing/)
+})
+test('submission rules without a safe automatic fix give warnings', () => {
+  const agu=switchTo(nativeAgu.replace('ABSTRACTTOKEN','ABSTRACTTOKEN \\citeA{einstein1905}').replace('METHODSTOKEN defines the model.','METHODSTOKEN defines the model.\\footnote{Loose.}\n\\begin{table}\\begin{tabular}{l}a\\footnote{Allowed.}\\end{tabular}\\end{table}'),'agu').warnings
+  assert.ok(agu.some(w=>w.includes('abstract contains citations'))); assert.ok(agu.some(w=>w.includes('move 1 footnote')))
+  const gmd=switchTo(nativeGmd.replace('{Ada}{de Lovelace}','{A.}{de Lovelace}').replace('METHODSTOKEN','{\\rm METHODSTOKEN}'),'gmd').warnings
+  assert.ok(gmd.some(w=>w.includes('initials only: A. de Lovelace'))); assert.ok(gmd.some(w=>w.includes('custom commands')&&w.includes('\\rm')))
+  assert.ok(!switchTo(nativeGmd,'gmd').warnings.some(w=>/initials|custom commands|abstract contains/.test(w)))
+  const inc=switchTo(nativeGmd.replace('METHODSTOKEN defines the model.','\\input{methods}'),'agu').warnings.filter(w=>/Included files|single \.tex/.test(w))
+  assert.equal(inc.length,1); assert.match(inc[0],/single \.tex/)
+})
+test('a submission copy has the compiled bibliography written in', () => {
+  const bbl='\\begin{thebibliography}{}\n\\bibitem{einstein1905} A. Einstein (1905).\n\\end{thebibliography}\n'
+  const text=inlineBibliography(nativeAgu.replace('\\bibliography{references}','\\bibliographystyle{apacite}\n\\bibliography{references.bib}'),bbl)
+  assert.match(text,/^% \\bibliography\{references\.bib\} % replaced by the compiled bibliography for submission\n\\begin\{thebibliography\}\{\}\n\\bibitem/m)
+  assert.match(text,/^% \\bibliographystyle\{apacite\} % replaced by the compiled bibliography for submission$/m)
+  assert.doesNotMatch(active(text),/\\bibliography(?:style)?\{/)
+  assert.ok(active(text).indexOf('\\acknowledgments')<active(text).indexOf('\\begin{thebibliography}'))
+  assert.throws(()=>inlineBibliography(nativeAgu,''),/compile the document first/)
+  assert.throws(()=>inlineBibliography(nativeAgu.replace('\\bibliography{references}',''),bbl),/no \\bibliography/)
 })

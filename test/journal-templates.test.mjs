@@ -245,9 +245,34 @@ test('journal names are matched however they are written', () => {
   for(const [written,journal] of [['GRL',GRL],['Geophys. Res. Lett.',GRL],['geophysical research letters',GRL],['{\\it Geophysical Research Letters}',GRL],
     ['Journal of Geophysical Research: Space Physics','JGR: Space Physics'],['JGR-Oceans','JGR: Oceans'],['JGR: Atmospheres','JGR: Atmospheres'],
     ['G-Cubed','Geochemistry, Geophysics, Geosystems'],['G3','Geochemistry, Geophysics, Geosystems'],['JAMES','Journal of Advances in Modeling Earth Systems (JAMES)'],
+    ['Journal of Geophysical Research: Machine Learning and Computation','JGR: Machine Learning and Computation'],
     ['Paleoceanography','Paleoceanography and Paleoclimatology'],['Earth’s Future',"Earth's Future"],['Geohealth','GeoHealth'],
     ['Enter journal name here',null],['Journal of Geophysical Research',null],['Nature',null]])
     assert.equal(matchJournal(written),journal,written)
+})
+
+test('an AGU paper gets a Plain Language Summary placeholder where its journal asks for one', () => {
+  const paper=String.raw`\documentclass[draft]{agujournal2019}
+\journalname{JGR: Atmospheres}
+\begin{document}
+\title{Waves}
+\authors{Ada Lovelace\affil{1}}
+\affiliation{1}{University of Bergen}
+\correspondingauthor{Ada Lovelace}{ada@uib.no}
+\begin{keypoints}
+\item A result.
+\end{keypoints}
+\begin{abstract}
+Abstract.
+\end{abstract}
+\section{Intro}
+Text.
+\end{document}
+`
+  // AGU's checklist and text requirements, beyond the template's older list
+  for(const journal of ['JGR: Atmospheres','JGR: Machine Learning and Computation','Space Weather'])
+    assert.match(convertDocument(paper,{template:'agu',journal}).text,/\\section\*\{Plain Language Summary\}/,journal)
+  assert.doesNotMatch(convertDocument(paper,{template:'agu',journal:'Tectonics'}).text,/Plain Language Summary/)
 })
 
 test('a switch writes next to the document, named for the template', () => {

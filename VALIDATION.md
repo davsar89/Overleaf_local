@@ -1,5 +1,30 @@
 # Validation record
 
+## GMD/AGU compliance and inline-bibliography export — 14 October 2026
+
+Checked against GMD's manuscript composition and LaTeX instructions (Copernicus package
+7.16, the bundled version) and AGU's text-graphics requirements, submission checklists
+and LaTeX submission guidelines (`agujournal2019.cls`, byte-identical to AGU's September
+2025 download). Development server, not a new installer.
+
+- 114 unit tests pass, 1 skipped (as before). New cases cover a longer Conclusions
+  heading, Open Research after the appendices, no template packages added to a former
+  AGU document, the no-conflict sentences, the extended Plain Language Summary journals,
+  the new warnings and the export. The new Copernicus-file cases fail on the previous
+  converter.
+- `scripts/check-copernicus.mjs`: every conversion compiles, the two agreed
+  manual-conversion limits fail as expected, and the export writes `main_agu_submit.tex`
+  from a real compile's `.bbl`. `scripts/check.mjs` passes all 22 checks.
+- The Electron editor check passes all steps, including Tools > Export with inline
+  bibliography. Its figure step now opens `main.tex` first: the journal steps added in
+  0.1.7 leave another document open, and the 0.1.7 run had used `--journal-tools-only`.
+- `tsc --noEmit` reports the 14 known upstream errors and none in changed files; ESLint
+  passes on the changed frontend files; production frontend build passes.
+- A private AGU manuscript (outside the repository) was converted in memory: GMD/ACP → AGU
+  now compile against its January 2019 class (before: "Option clash for package
+  trackchanges"); the GMD output compiles; the inline-bibliography export compiles with
+  the `.bib` removed, without BibTeX and with no undefined citations.
+
 ## 0.1.7 conversion fixes — 14 October 2026
 
 - 109 unit tests pass, with no failures or skips. New synthetic cases cover native

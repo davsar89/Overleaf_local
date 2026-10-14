@@ -278,6 +278,12 @@ async function checkTools(){
   await until('the AGU PDF (agujournal2019 prints "Key Points")',`[...document.querySelectorAll('.pdfjs-viewer-inner .textLayer')].some(l=>l.textContent.includes('Key Points'))`,120000)
   pass('with main.tex open, Recompile compiles the main document, main_agu.tex; main.tex is unchanged')
 
+  // main_agu.tex has no \bibliography, so the last compile made no .bbl to write in
+  await openTool('Export with inline bibliography')
+  await until('the export message',`document.querySelector('.modal.show')?.innerText.includes('Compile the document first')`,15000)
+  await clickText('.modal.show button','OK')
+  pass('Tools > Export with inline bibliography asks for a compile with a bibliography first')
+
   // right-click > Set as main document moves the mark back
   point=await textPoint('.file-tree *','main.tex');mouse(point.x,point.y,{button:'right'})
   await clickText('.dropdown-menu.show .dropdown-item','Set as main document')
@@ -529,6 +535,9 @@ async function checkGit(){
 async function checkFigureName(){
   const image=path.join(fs.mkdtempSync(path.join(output,'figure-')),'50% growth.png')
   fs.writeFileSync(image,Buffer.from(png,'base64'))
+  // the journal checks leave another document open; the figure goes into main.tex
+  const point=await textPoint('.file-tree *','main.tex');mouse(point.x,point.y)
+  await until('main.tex in the editor',`${editorText}===${JSON.stringify(tex)}`,15000)
   await clickText('button[aria-label="Insert figure"][aria-haspopup="menu"]','')
   await clickText('#toolbar-figure-menu .list-group-item','Upload from computer')
   await until('the figure upload',`!!document.querySelector('.uppy-Dashboard-input')`,10000)

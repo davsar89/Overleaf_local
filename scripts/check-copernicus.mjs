@@ -137,6 +137,11 @@ for(const journal of ['gmd','acp']){
  await compile(id,`native-agu-${journal}`)
  await change(id,'agu');await compile(id,`native-agu-${journal}-agu`)
  assert.equal(await file(id,'main.tex'),nativeAgu)
+ // Tools > Export with inline bibliography: the last compile's .bbl written in
+ const exported=await post(`/project/${id}/journal-template/export`,{bbl:fs.readFileSync(path.join(output,`native-agu-${journal}-agu.bbl`),'utf8')})
+ assert.equal(exported.path,'main_agu_submit.tex')
+ assert.match(await file(id,exported.path),/^% \\bibliography\{references\} % replaced by the compiled bibliography for submission\n\\begin\{thebibliography\}/m)
+ assert.match(await file(id,'main_agu.tex'),/^\\bibliography\{references\}$/m)
  const suffix=nativeGmd.replace('[gmd,manuscript]',`[${journal},manuscript]`).replace('[ada@example.org]{Ada}','[ada@example.org]()(Jr.){Ada}')
  const suffixId=await upload(`Native ${journal} suffix`,{'main.tex':suffix,'references.bib':bib})
  const back=await change(suffixId,'agu');assert.doesNotMatch((await file(suffixId,back.path)).replace(/^%.*$/gm,''),/\\Author\[/)

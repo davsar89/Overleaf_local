@@ -31,6 +31,7 @@ import {
   TemplateError,
   convertDocument,
   detectTemplate,
+  inlineBibliography,
   templateFileName,
 } from './JournalTemplateConverter.mjs'
 
@@ -76,6 +77,11 @@ const switchSchema = z.object({
 const revertSchema = z.object({
   params: z.object({ Project_id: zz.objectId() }),
   body: z.object({ labelId: zz.objectId() }),
+})
+
+const exportSchema = z.object({
+  params: z.object({ Project_id: zz.objectId() }),
+  body: z.object({ bbl: z.string() }),
 })
 
 /** @param {string} projectId */
@@ -485,8 +491,42 @@ async function revert(req, res) {
   })
 }
 
+/**
+ * Writes main_submit.tex next to the main document: the main document with the
+ * last compile's bibliography (.bbl, sent by the editor) written in, for a
+ * journal that takes one .tex file. The main document keeps \bibliography; an
+ * earlier export is replaced.
+ * @param {Request} req
+ * @param {Response} res
+ */
+async function exportInlineBibliography(req, res) {
+  const { params, body } = parseReq(req, exportSchema)
+  const projectId = params.Project_id
+  const doc = await getRootDoc(projectId)
+  if (!doc) return res.status(422).json({ message: NO_ROOT_DOC })
+  let text
+  try {
+    text = inlineBibliography(doc.text, body.bbl)
+  } catch (err) {
+    if (err instanceof TemplateError) {
+      return res.status(422).json({ message: err.message })
+    }
+    throw err
+  }
+  const path = doc.path.replace(/(\.[^./]*)?$/, '_submit$1')
+  const { doc: written } = await EditorController.promises.upsertDocWithPath(
+    projectId,
+    `/${path}`,
+    text.split('\n'),
+    SOURCE,
+    SessionManager.getLoggedInUserId(req.session)
+  )
+  res.json({ path, docId: written._id.toString() })
+}
+
 export default {
   getState: expressify(getState),
   switchTemplate: expressify(switchTemplate),
   revert: expressify(revert),
+  exportInlineBibliography: expressify(exportInlineBibliography),
 }
