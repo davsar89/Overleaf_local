@@ -57,7 +57,16 @@ const statePath = projectId => Path.join(root(), `${projectId}.json`)
 
 async function getState(projectId) {
   try {
-    return JSON.parse(await fs.readFile(statePath(projectId), 'utf8'))
+    const state = JSON.parse(await fs.readFile(statePath(projectId), 'utf8'))
+    // the app's own repository is in <gitSyncDir>/repos, wherever the workspace has moved since
+    // (win32's basename splits at / and \: a state written on either system)
+    if (state.owned)
+      state.worktree = Path.join(
+        root(),
+        'repos',
+        Path.win32.basename(state.worktree)
+      )
+    return state
   } catch (error) {
     if (error.code === 'ENOENT') return null
     throw error

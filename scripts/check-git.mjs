@@ -90,6 +90,12 @@ try{
   assert.deepEqual(await paths(p),['data.csv','fig.png','formula.tex','latin1.tex','main.tex','sec/intro.tex'])
   assert.equal((await entity(p,'main.tex')).id,(await entity(p,'main.tex')).rootDoc)
   pass('clone: the project holds the repository\'s files (not .gitignore, .github/), main.tex is the main document')
+  // a moved workspace: the state still names the app's repository at its old place
+  {const {folder}=await info(p),stateFile=path.join(folder,'../..',`${p}.json`),state=fs.readFileSync(stateFile,'utf8')
+  fs.writeFileSync(stateFile,JSON.stringify({...JSON.parse(state),worktree:path.join(work,'old-workspace',path.basename(folder))}))
+  const moved=await info(p);fs.writeFileSync(stateFile,state)
+  assert.equal(moved.problem,null,JSON.stringify(moved.problem));assert.equal(moved.folder,folder)}
+  pass('the app\'s repository is found after the workspace moves')
 
   // ---- edit, sync, push ----
   await setDoc(p,'main.tex',main.replace('Line A.','Line A, edited in the app.'))
