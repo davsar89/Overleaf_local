@@ -473,4 +473,36 @@ test('a submission copy has the compiled bibliography written in', () => {
   assert.ok(active(text).indexOf('\\acknowledgments')<active(text).indexOf('\\begin{thebibliography}'))
   assert.throws(()=>inlineBibliography(nativeAgu,''),/compile the document first/)
   assert.throws(()=>inlineBibliography(nativeAgu.replace('\\bibliography{references}',''),bbl),/no \\bibliography/)
+  assert.throws(()=>inlineBibliography(nativeAgu.replace('\\bibliography{references}','\\bibliography{one}\n\\bibliography{two}'),bbl),/requires one/)
+})
+
+test('journal wording changes only a complete conflict declaration', () => {
+  for (const [source, target, from, to] of [[nativeAgu, 'gmd', AGU_NONE, COP_NONE], [nativeGmd, 'agu', COP_NONE, AGU_NONE]]) {
+    const protectedText = `% ${from}\n\\begin{verbatim}\n${from}\n\\end{verbatim}\nQuoted wording: ${from}\n`
+    const input = source.replace('CONFLICTTOKEN gives the actual declaration.', from)
+      .replace('METHODSTOKEN defines the model.', protectedText)
+    const result = switchTo(input, target).text
+    assert.ok(result.includes(protectedText), target)
+    assert.ok(result.includes(target === 'gmd' ? `\\competinginterests{${to}` : `\\section*{Conflict of Interest disclosure}\n${to}`))
+  }
+})
+
+test('body headings mentioning interests or availability remain body sections', () => {
+  const source=String.raw`\documentclass{article}
+\begin{document}
+\section{Introduction} Text.
+\section{Competing interests in land use}
+Farmers and cities compete for water.
+\section{Model availability}
+The model is available during the experiment.
+\section{Conclusions} Done.
+\bibliography{references}
+\end{document}`
+  for(const target of ['gmd','acp','agu']){
+    const result=switchTo(source,target).text
+    assert.ok(result.includes('\\section{Competing interests in land use}\nFarmers and cities compete for water.'))
+    assert.ok(result.includes('\\section{Model availability}'))
+    assert.ok(result.indexOf('\\section{Conclusions}')<result.indexOf(target==='agu'?'\\section*{Conflict of Interest':'\\competinginterests{'))
+    if(target==='agu')assert.match(result,/\\section\*\{Open Research Section\}/)
+  }
 })

@@ -59,6 +59,6 @@ if [ ! -x runtime/tex/bin/x86_64-linux/pdflatex ]; then
   "$tex/bin/x86_64-linux/tlmgr" remove --force yb-book
   "$tex/bin/x86_64-linux/tlmgr" remove collection-fontsextra
   # The packages MiKTeX installs on Windows, by their TeX Live names.
-  grep -v '^\s*\(#\|$\)' config/tex-packages.txt | sed 's/^biber-windows-x64$/biber/;s/^latex-tools$/tools/' | xargs "$tex/bin/x86_64-linux/tlmgr" install
+  tr -d '\r' < config/tex-packages.txt | grep -v '^\s*\(#\|$\)' | sed 's/^biber-windows-x64$/biber/;s/^latex-tools$/tools/' | xargs "$tex/bin/x86_64-linux/tlmgr" install
 fi
 node scripts/check-tex.mjs

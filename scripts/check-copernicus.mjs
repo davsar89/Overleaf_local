@@ -39,7 +39,7 @@ async function file(id,name){
 }
 const state=async id=>(await request(`/project/${id}/journal-template`)).json()
 const change=(id,template)=>post(`/project/${id}/journal-template`,{template,...(template==='agu'?{journal:'Geophysical Research Letters'}:{})})
-async function compile(id,name,expectedFailure=false){
+async function compile(id,name,expectedFailure=false,expectBbl=true){
  const result=await post(`/project/${id}/compile`,{stopOnFirstError:true})
  fs.writeFileSync(path.join(output,name+'.json'),JSON.stringify(result,null,2))
  for(const f of result.outputFiles??[])if(['output.log','output.pdf','output.bbl'].includes(f.path)){
@@ -50,7 +50,7 @@ async function compile(id,name,expectedFailure=false){
  if(expectedFailure){assert.notEqual(result.status,'success');assert.match(log,/Undefined control sequence/);console.log(`EXPECTED MANUAL-CONVERSION LIMIT ${name}`);return}
  assert.equal(result.status,'success',`Compilation failed: ${name}; see ${output}`)
  assert.doesNotMatch(log,/Citation .* undefined|There were undefined references|There were undefined citations|Undefined control sequence|LaTeX Error:/)
- assert.ok(result.outputFiles.some(f=>f.path==='output.bbl'))
+ if(expectBbl)assert.ok(result.outputFiles.some(f=>f.path==='output.bbl'))
  console.log(`PASS compile ${name}`)
 }
 const source=fs.readFileSync(path.join(root,'test/fixtures/copernicus/article.tex'),'utf8')
@@ -142,6 +142,14 @@ for(const journal of ['gmd','acp']){
  assert.equal(exported.path,'main_agu_submit.tex')
  assert.match(await file(id,exported.path),/^% \\bibliography\{references\} % replaced by the compiled bibliography for submission\n\\begin\{thebibliography\}/m)
  assert.match(await file(id,'main_agu.tex'),/^\\bibliography\{references\}$/m)
+ const exportedText=await file(id,exported.path)
+ const bbl=fs.readFileSync(path.join(output,`native-agu-${journal}-agu.bbl`),'utf8')
+ assert.deepEqual(await post(`/project/${id}/journal-template/export`,{bbl}),exported)
+ const overwrite=await request(`/project/${id}/journal-template/export`,{method:'POST',headers,body:JSON.stringify({bbl:bbl+'\n% changed bibliography'})})
+ assert.equal(overwrite.status,409)
+ assert.equal(await file(id,exported.path),exportedText)
+ const standalone=await upload(`Inline bibliography ${journal} return`,{'main.tex':exportedText,...Object.fromEntries(TEMPLATES.agu.files.map(name=>[name,fs.readFileSync(path.join(root,'upstream/services/web/app/templates/journal-templates/agu',name),'utf8')]))})
+ await compile(standalone,`inline-${journal}-agu`,false,false)
  const suffix=nativeGmd.replace('[gmd,manuscript]',`[${journal},manuscript]`).replace('[ada@example.org]{Ada}','[ada@example.org]()(Jr.){Ada}')
  const suffixId=await upload(`Native ${journal} suffix`,{'main.tex':suffix,'references.bib':bib})
  const back=await change(suffixId,'agu');assert.doesNotMatch((await file(suffixId,back.path)).replace(/^%.*$/gm,''),/\\Author\[/)
@@ -178,4 +186,15 @@ const blocked=await request(`/project/${collision}/journal-template`,{method:'PO
 assert.equal(blocked.status,409);assert.equal(await file(collision,'main.tex'),source)
 const bad=await request(`/project/${collision}/journal-template`,{method:'POST',headers,body:JSON.stringify({template:'unknown'})});assert.equal(bad.status,400)
 console.log('PASS missing assets, project-owned files, collision protection and invalid input')
+for(const kind of ['doc','folder']){
+ const files={'main.tex':source,...(kind==='doc'?{'main_submit.tex':'Existing submission text must stay.'}:{'main_submit.tex/keep.txt':'Existing folder must stay.'})}
+ const id=await upload(`Submission export ${kind} collision`,files)
+ const response=await request(`/project/${id}/journal-template/export`,{method:'POST',headers,body:JSON.stringify({bbl:'\\begin{thebibliography}{1}\n\\bibitem{x} Test.\n\\end{thebibliography}'})})
+ assert.equal(response.status,409)
+ for(const [name,text]of Object.entries(files))assert.equal(await file(id,name),text)
+}
+console.log('PASS submission export preserves existing documents and folders')
+const upper=await upload('Uppercase main document',{'MAIN.TEX':source})
+assert.equal((await state(upper)).rootDocPath,'MAIN.TEX')
+console.log('PASS root-document import ignores .tex folders and accepts uppercase extensions')
 fs.writeFileSync(path.join(output,'result.txt'),'All Copernicus HTTP and compile checks passed.\n')

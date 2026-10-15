@@ -6,6 +6,7 @@ import { useDetachCompileContext as useCompileContext } from '@/shared/context/d
 import { useEditorManagerContext } from '@/features/ide-react/context/editor-manager-context'
 import { useModalsContext } from '@/features/ide-react/context/modals-context'
 import { debugConsole } from '@/utils/debugging'
+import { useRootDoc } from '@/shared/hooks/use-root-doc'
 
 /**
  * Tools ▸ Export with inline bibliography: sends the last compile's .bbl to
@@ -15,7 +16,9 @@ import { debugConsole } from '@/utils/debugging'
 export function useExportInlineBibliography() {
   const { t } = useTranslation()
   const { projectId } = useProjectContext()
-  const { fileList } = useCompileContext()
+  const { fileList, lastCompileOptions, compiling, uncompiled, error } =
+    useCompileContext()
+  const getRootDocInfo = useRootDoc()
   const { openDocs } = useEditorManagerContext()
   const { showGenericMessageModal } = useModalsContext()
 
@@ -24,7 +27,13 @@ export function useExportInlineBibliography() {
     const bbl = [...(fileList?.top ?? []), ...(fileList?.other ?? [])].find(
       file => file.path === 'output.bbl'
     )
-    if (!bbl) {
+    if (
+      !bbl ||
+      compiling ||
+      uncompiled ||
+      error ||
+      lastCompileOptions.rootResourcePath !== getRootDocInfo().rootResourcePath
+    ) {
       showGenericMessageModal(title, t('export_inline_bibliography_compile'))
       return
     }
@@ -49,5 +58,16 @@ export function useExportInlineBibliography() {
           t('generic_something_went_wrong')
       )
     }
-  }, [t, projectId, fileList, openDocs, showGenericMessageModal])
+  }, [
+    t,
+    projectId,
+    fileList,
+    lastCompileOptions,
+    compiling,
+    uncompiled,
+    error,
+    getRootDocInfo,
+    openDocs,
+    showGenericMessageModal,
+  ])
 }

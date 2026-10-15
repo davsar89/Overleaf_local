@@ -228,9 +228,10 @@ The existing AGU behavior is described below.
   `main_agu_submit.tex`): the main document with the last compile's `.bbl` in place of
   `\bibliography`, which is commented out with `\bibliographystyle`. This is the single
   `.tex` option in AGU's LaTeX submission guidelines; the main document keeps
-  `\bibliography{refs.bib}` for writing. Running it again replaces the earlier export.
+  `\bibliography{refs.bib}` for writing. An identical export is reused; a different
+  existing file or folder is preserved, with a message to rename it before exporting.
 - Compile first: it uses the bibliography of the last compile. A biblatex bibliography or
-  a document without `\bibliography` gets a message instead.
+  a document without exactly one `\bibliography` command gets a message instead.
 
 **Tools > Publication units (AGU)**
 

@@ -1,5 +1,44 @@
 # Validation record
 
+## 0.1.8 review of recent changes — 14 October 2026
+
+Reviewed the changes after 5394400, including inline bibliography export, journal
+switching and moved-workspace Git sync. Reproduced and fixed no-conflict wording
+replacement inside comments, verbatim examples and unrelated body text. Wording
+now changes only a complete declaration. Added export guards for existing files
+and multiple active bibliography commands; identical exports remain a no-op.
+
+- Opus follow-up identified overbroad declaration headings and stale bibliography
+  export after changing the main document. Heading matches are now anchored and
+  the export checks existing compile path/status metadata before writing.
+- 117 unit tests pass with no skips. A focused preservation reproduction failed
+  before the fix; active declarations still change wording in both directions.
+- Production frontend build and focused frontend ESLint pass. The review also
+  found the heading-pair inference error in standalone converter type checking;
+  the pair list now has an explicit tuple type.
+- The new folder-collision fixture exposed an existing ZIP-import failure for
+  directories ending in `.tex`. The root-document scan now uses the options
+  supported by pinned globby 5 (`nodir`, `nocase`, `follow`); the live regression
+  retains that ZIP and checks uppercase `.TEX` root-document selection too.
+- A fresh Debian build exposed Windows CRLF endings in the portable TeX package
+  list. The Linux setup strips carriage returns before passing names to tlmgr;
+  package versions and dependency lists are unchanged.
+- The baseline live server suite passed all 22 checks; the full local Git suite
+  passed, including the moved-workspace regression. No external repository was
+  modified or pushed by these synthetic Git tests.
+- Baseline Copernicus tests produced 27 successful compilations and the two
+  expected manual-conversion failures. Expanded release checks also compile
+  exported submission copies without a bibliography database, reject conflicting
+  export paths and retain existing project files.
+- Native Windows computer use verified the real desktop menu, inline export,
+  AGU-to-GMD conversion and rendered PDF. Full release results, packaged desktop
+  checks, Linux checks, source recovery and hashes are recorded in the release
+  report beside the installers. A successful PDF is not submission certification.
+
+The inherited AGENTS.md pointer names a missing parent file on this recovered
+machine; the user-provided minimal-change instructions were followed. No private
+manuscript data, identifying details or artifacts were added to this repository.
+
 ## GMD/AGU compliance and inline-bibliography export — 14 October 2026
 
 Checked against GMD's manuscript composition and LaTeX instructions (Copernicus package

@@ -269,9 +269,14 @@ export function convertDocument(text, { template, journal }) {
  */
 export function inlineBibliography(text, bbl) {
   text = text.replace(/\r\n?/g, '\n')
-  const bibliography = findCommands(codeView(text), 'bibliography')[0]
+  const bibliographies = findCommands(codeView(text), 'bibliography')
+  const bibliography = bibliographies[0]
   if (!bibliography)
     throw new TemplateError('The main document has no \\bibliography.')
+  if (bibliographies.length !== 1)
+    throw new TemplateError(
+      'Inline export requires one \\bibliography command; combine its bibliography files first.'
+    )
   if (!/\\begin\{thebibliography\}/.test(bbl))
     throw new TemplateError(
       'The last compile made no BibTeX bibliography (.bbl): compile the document first.'
@@ -781,14 +786,14 @@ function findHeading(/** @type {string} */ code, /** @type {RegExp} */ title) {
 }
 
 const PLS_TITLE = /plain language summary/i
-const OPEN_RESEARCH_TITLE = /open research|availability/i
 const DATA_AVAILABILITY_TITLE =
   /^(?:code and data|data and code|data|code) availability(?: statement)?$/i
 // AGU's own heading or one a switch renames to it, not a body heading such as
 // "Model availability"
 const OPEN_RESEARCH_HEADING =
   /^(?:open research(?: section)?|(?:code and data|data and code|data|code) availability(?: statement)?)$/i
-const CONFLICT_TITLE = /conflicts? of interest|competing interests?/i
+const CONFLICT_TITLE =
+  /^(?:conflicts? of interest|competing interests?)(?: (?:disclosure|statement|declaration))?$/i
 const KEY_POINTS_TITLE = /^key points$/i
 const ACKNOWLEDGMENTS_TITLE = /^acknowledge?ments?$/i
 const CONCLUSIONS_TITLE = /^(?:(?:summary|discussion) and )?conclusions?\b/i
@@ -796,6 +801,19 @@ const CONCLUSIONS_TITLE = /^(?:(?:summary|discussion) and )?conclusions?\b/i
 const NO_CONFLICT = {
   agu: 'The authors declare there are no conflicts of interest for this manuscript.',
   copernicus: 'The authors declare that they have no conflict of interest.',
+}
+// Change only a complete declaration, never a quotation, comment or example.
+function conflictWording(text, from, to) {
+  const code = codeView(text)
+  const command = findCommands(code, 'competinginterests')[0]
+  const heading = command ? null : findHeading(code, CONFLICT_TITLE)
+  const start = command?.spans[0][0] ?? heading?.end
+  const end = command?.spans[0][1] ?? (heading && sectionEnd(code, heading.end))
+  if (start == null || end == null) return text
+  const statement = text.slice(start, end)
+  return statement.trim() === from
+    ? text.slice(0, start) + statement.replace(from, to) + text.slice(end)
+    : text
 }
 // Marks where the title block goes while the rest of the document is edited.
 const TITLE_BLOCK = '\u0001TITLE-BLOCK\u0001'
@@ -1454,12 +1472,13 @@ function toAgu(text, journal, current) {
   // 2022) and, from another class, the conflict disclosure. A heading the
   // switch from Copernicus wrote needs no note of what it was.
   const fromCopernicus = findKept(text, 'Copernicus', 'documentclass') != null
-  for (const [pattern, name] of [
+  const headings = /** @type {[RegExp, string][]} */ ([
     [DATA_AVAILABILITY_TITLE, 'Open Research Section'],
     ...(fromAgu
       ? []
       : [[/^competing interests?$/i, 'Conflict of Interest disclosure']]),
-  ]) {
+  ])
+  for (const [pattern, name] of headings) {
     const heading = findHeading(codeView(text), pattern)
     if (!heading) continue
     const [s, e] = heading.spans[heading.spans.length - 1]
@@ -1469,13 +1488,18 @@ function toAgu(text, journal, current) {
       text = insertLinesBefore(text, heading.start, [`% was: ${old}`])
     changes.push(`"${old}" heading → "${name}", as in AGU's template`)
   }
-  if (text.includes(NO_CONFLICT.copernicus)) {
-    text = text.replaceAll(NO_CONFLICT.copernicus, NO_CONFLICT.agu)
+  const aguConflict = conflictWording(
+    text,
+    NO_CONFLICT.copernicus,
+    NO_CONFLICT.agu
+  )
+  if (text !== aguConflict) {
+    text = aguConflict
     changes.push('No-conflict statement in AGU’s wording')
   }
   code = codeView(text)
   const back = []
-  if (!findHeading(code, OPEN_RESEARCH_TITLE)) {
+  if (!findHeading(code, OPEN_RESEARCH_HEADING)) {
     back.push(...PLACEHOLDERS.openResearch, '')
     placeholders.push('Open Research Section')
   }
@@ -2069,7 +2093,7 @@ const replaceSpan = (text, command, value) =>
 /** Include child subsections, but never guess the contents of an included file. */
 function sectionEnd(code, from) {
   const boundary =
-    /\\(?:section\*?|appendix|noappendix|bibliography|bibliographystyle|printbibliography|input|include|begin\{(?:abstract|thebibliography|acknowledgements|appendices|subappendices)\}|end\{(?:document|appendices|subappendices)\}|(?:code|data|codedata|sample|erc)availability|authorcontribution|competinginterests|financialsupport|reviewstatement|sistatement|specialsection|videosupplement|disclaimer|conclusions)(?![A-Za-z@])/g
+    /\\(?:section\*?|appendix|noappendix|acknowledgments|bibliography|bibliographystyle|printbibliography|input|include|begin\{(?:abstract|thebibliography|acknowledgements|appendices|subappendices)\}|end\{(?:document|appendices|subappendices)\}|(?:code|data|codedata|sample|erc)availability|authorcontribution|competinginterests|financialsupport|reviewstatement|sistatement|specialsection|videosupplement|disclaimer|conclusions)(?![A-Za-z@])/g
   boundary.lastIndex = from
   return boundary.exec(code)?.index ?? code.length
 }
@@ -2745,8 +2769,13 @@ function toCopernicus(text, template) {
     )
     changes.push(`Added ${COP_STATEMENTS[name]} placeholder`)
   }
-  if (text.includes(NO_CONFLICT.agu)) {
-    text = text.replaceAll(NO_CONFLICT.agu, NO_CONFLICT.copernicus)
+  const copConflict = conflictWording(
+    text,
+    NO_CONFLICT.agu,
+    NO_CONFLICT.copernicus
+  )
+  if (text !== copConflict) {
+    text = copConflict
     changes.push('No-conflict statement in the Copernicus wording')
   }
   // Acknowledgements use the class environment, preserving the complete section.

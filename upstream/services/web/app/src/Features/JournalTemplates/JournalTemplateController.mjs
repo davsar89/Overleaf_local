@@ -495,7 +495,7 @@ async function revert(req, res) {
  * Writes main_submit.tex next to the main document: the main document with the
  * last compile's bibliography (.bbl, sent by the editor) written in, for a
  * journal that takes one .tex file. The main document keeps \bibliography; an
- * earlier export is replaced.
+ * identical export is reused; a different existing file is preserved.
  * @param {Request} req
  * @param {Response} res
  */
@@ -514,6 +514,21 @@ async function exportInlineBibliography(req, res) {
     throw err
   }
   const path = doc.path.replace(/(\.[^./]*)?$/, '_submit$1')
+  const existing = await findEntity(projectId, `/${path}`)
+  if (existing) {
+    if (existing.type === 'doc') {
+      const { lines } = await DocumentUpdaterHandler.promises.getDocument(
+        projectId,
+        existing.id,
+        -1
+      )
+      if (lines.join('\n') === text)
+        return res.json({ path, docId: existing.id })
+    }
+    return res.status(409).json({
+      message: `The project already has a different file or folder named ${path}; rename it before exporting again. Nothing was overwritten.`,
+    })
+  }
   const { doc: written } = await EditorController.promises.upsertDocWithPath(
     projectId,
     `/${path}`,

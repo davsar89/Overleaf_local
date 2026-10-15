@@ -33,7 +33,7 @@ Remaining conversion limits and manual workarounds: [REMAINING-LIMITATIONS.md](R
 ### Ubuntu 22.04 and newer (x64)
 
 ```bash
-sudo apt install ./local-overleaf-desktop_0.1.5_amd64.deb
+sudo apt install ./local-overleaf-desktop_0.1.8_amd64.deb
 ```
 
 Then open **Local Overleaf Desktop** from the applications menu, or run

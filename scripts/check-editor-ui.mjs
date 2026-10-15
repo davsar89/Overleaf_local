@@ -25,6 +25,7 @@ import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {app,BrowserWindow} from 'electron'
+import {convertDocument} from '../upstream/services/web/app/src/Features/JournalTemplates/JournalTemplateConverter.mjs'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 const base=process.env.OVERLEAF_CHECK_URL||'http://localhost:8784'
 const output=path.join(root,'.dev-profile/verification');fs.mkdirSync(output,{recursive:true})
@@ -220,6 +221,23 @@ async function checkFileView(){
   pass('scrolling to the end draws the last page and releases the first')
 }
 
+const openTool=async item=>{
+  await until('the previous dialog to close',`!document.querySelector('.modal.show')`,10000)
+  await clickText('.ide-redesign-toolbar-menu-bar button','Tools')
+  await clickText('.dropdown-menu.show .dropdown-item',item)
+}
+const editorStarts=start=>until(`the editor to start with ${start}`,`${editorText}.startsWith(${JSON.stringify(start)})`,15000)
+const noPopup=async()=>{await sleep(1000);assert(!(await js(`document.body.innerText.includes('Document updated externally')`)),'no "updated externally" popup')}
+// React keeps a select's value in state: set it the way a user's choice does
+const choose=async(select,value)=>{
+  await until('journal dropdown rendered',`!!document.querySelector(${JSON.stringify(select)})`,10000)
+  return js(`(()=>{const s=document.querySelector(${JSON.stringify(select)});Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,${JSON.stringify(value)});s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+}
+
+// the file tree marks the main document, the one Recompile uses
+const rootDocName=`document.querySelector('.file-tree .file-tree-root-doc .item-name')?.textContent`
+const rootDocIs=name=>until(`${name} marked as the main document`,`${rootDocName}===${JSON.stringify(name)}&&!!document.querySelector('.file-tree .file-tree-root-doc .file-tree-root-doc-icon')`,15000)
+
 async function checkTools(){
   const title=await js('document.title')
   // earlier runs leave projects of the same name, so uploads get a " (n)" suffix
@@ -228,22 +246,6 @@ async function checkTools(){
   const menus=await js(`[...document.querySelectorAll('.ide-redesign-toolbar-menu-bar button')].map(b=>b.textContent.trim())`)
   assert.deepEqual(menus.slice(menus.indexOf('Format'),menus.indexOf('Format')+3),['Format','Tools','Help'],JSON.stringify(menus))
   pass('the Tools menu sits between Format and Help')
-  const openTool=async item=>{
-    await until('the previous dialog to close',`!document.querySelector('.modal.show')`,10000)
-    await clickText('.ide-redesign-toolbar-menu-bar button','Tools')
-    await clickText('.dropdown-menu.show .dropdown-item',item)
-  }
-  const editorStarts=start=>until(`the editor to start with ${start}`,`${editorText}.startsWith(${JSON.stringify(start)})`,15000)
-  const noPopup=async()=>{await sleep(1000);assert(!(await js(`document.body.innerText.includes('Document updated externally')`)),'no "updated externally" popup')}
-  // React keeps a select's value in state: set it the way a user's choice does
-  const choose=async(select,value)=>{
-    await until('journal dropdown rendered',`!!document.querySelector(${JSON.stringify(select)})`,10000)
-    return js(`(()=>{const s=document.querySelector(${JSON.stringify(select)});Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,${JSON.stringify(value)});s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
-  }
-
-  // the file tree marks the main document, the one Recompile uses
-  const rootDocName=`document.querySelector('.file-tree .file-tree-root-doc .item-name')?.textContent`
-  const rootDocIs=name=>until(`${name} marked as the main document`,`${rootDocName}===${JSON.stringify(name)}&&!!document.querySelector('.file-tree .file-tree-root-doc .file-tree-root-doc-icon')`,15000)
   await rootDocIs('main.tex')
   assert.equal(await js(`getComputedStyle(document.querySelector('.file-tree .file-tree-root-doc .item-name')).fontWeight`),'600')
   pass('the file tree marks main.tex as the main document: semi-bold, with a home icon')
@@ -564,6 +566,44 @@ async function checkFigureName(){
   pass('Last modified: main.tex (just edited), then the figure, ..., pages.pdf (untouched) last')
 }
 
+async function checkInlineExport(){
+  const dir=fs.mkdtempSync(path.join(output,'inline-export-'))
+  const source=convertDocument(fs.readFileSync(path.join(root,'test/fixtures/copernicus/native-agu.tex'),'utf8'),{template:'agu',journal:'Geophysical Research Letters'}).text
+  fs.writeFileSync(path.join(dir,'main.tex'),source)
+  fs.copyFileSync(path.join(root,'test/fixtures/references.bib'),path.join(dir,'references.bib'))
+  for(const name of ['agujournal2019.cls','trackchanges.sty'])fs.copyFileSync(path.join(root,'upstream/services/web/app/templates/journal-templates/agu',name),path.join(dir,name))
+  const zip=spawnSync(path.join(process.env.SystemRoot,'System32/tar.exe'),['-a','-cf','project.zip','main.tex','references.bib','agujournal2019.cls','trackchanges.sty'],{cwd:dir,windowsHide:true,encoding:'utf8'})
+  assert.equal(zip.status,0,zip.stderr)
+  const created=await js(`(async()=>{
+    const bytes=Uint8Array.from(atob(${JSON.stringify(fs.readFileSync(path.join(dir,'project.zip')).toString('base64'))}),c=>c.charCodeAt(0))
+    const form=new FormData();form.set('name','Inline export UI.zip');form.set('qqfile',new Blob([bytes]),'Inline export UI.zip')
+    return (await fetch('/project/new/upload',{method:'POST',headers:{'x-csrf-token':document.querySelector('meta[name="ol-csrfToken"]').content},body:form})).json()
+  })()`)
+  assert.equal(created.success,true)
+  await win.loadURL(`${base}/project/${created.project_id}`)
+  const compiled=`!!document.querySelector('.pdfjs-viewer-inner .textLayer') && [...document.querySelectorAll('button')].some(b=>/^Recompile/.test(b.textContent.trim())&&!b.disabled)`
+  await until('compiled AGU bibliography',compiled,120000)
+  await openTool('Export with inline bibliography')
+  await until('successful inline export',`document.querySelector('.modal.show')?.innerText.includes('Wrote main_submit.tex')`,15000)
+  await clickText('.modal.show button','OK')
+  await openTool('Change template')
+  await clickText('#journal-template-modal label','EGU / Copernicus')
+  await choose('#journal-template-copernicus-journal','gmd')
+  await clickText('#journal-template-modal button','Switch template')
+  await rootDocIs('main_gmd.tex')
+  await clickText('#journal-template-modal button','Close')
+  await openTool('Export with inline bibliography')
+  await until('stale bibliography refused',`document.querySelector('.modal.show')?.innerText.includes('Compile the document first')`,15000)
+  assert(!(await js(`fetch('/project/${created.project_id}/entities').then(r=>r.json()).then(b=>b.entities.some(e=>e.path.endsWith('main_gmd_submit.tex')))`)))
+  await clickText('.modal.show button','OK')
+  await clickText('button','Recompile')
+  await until('compiled GMD bibliography',compiled+` && document.querySelector('.pdfjs-viewer-inner')?.textContent.includes('Abstract.')`,120000)
+  await openTool('Export with inline bibliography')
+  await until('fresh GMD export',`document.querySelector('.modal.show')?.innerText.includes('Wrote main_gmd_submit.tex')`,15000)
+  await clickText('.modal.show button','OK')
+  pass('inline export refuses a previous main document’s bibliography, then succeeds after recompiling')
+}
+
 app.whenReady().then(async()=>{
   let code=0
   try{
@@ -573,6 +613,9 @@ app.whenReady().then(async()=>{
     win.webContents.session.webRequest.onCompleted({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request: ${details.statusCode}`))
     win.webContents.session.webRequest.onErrorOccurred({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request failed: ${details.error}`))
     await win.loadURL(base+'/project');console.log('… opened the project list')
+    if(process.argv.includes('--inline-export-only')){
+      await checkInlineExport();console.log('All inline-export UI checks passed');app.exit(0);return
+    }
     const journalOnly=process.argv.includes('--journal-tools-only')
     if(!journalOnly){
       await checkOpenFolder()
@@ -602,6 +645,7 @@ app.whenReady().then(async()=>{
     const mainTex=await textPoint('.file-tree *','main.tex');mouse(mainTex.x,mainTex.y)
     await checkTools()
     if(!journalOnly)await checkFigureName()
+    await checkInlineExport()
     console.log(`All editor UI checks passed (project ${created.project_id})`)
   }catch(error){
     code=1;console.error('FAIL '+(error.stack||error))

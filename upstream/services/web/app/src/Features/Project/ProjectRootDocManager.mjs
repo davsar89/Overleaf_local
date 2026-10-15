@@ -61,9 +61,9 @@ async function setRootDocAutomatically(projectId) {
 async function findRootDocFileFromDirectory(directoryPath, mtimes = {}) {
   const paths = await globby(['**/*.{tex,Rtex,Rnw,ltx}'], {
     cwd: directoryPath,
-    followSymlinkedDirectories: false,
-    onlyFiles: true,
-    case: false,
+    follow: false,
+    nodir: true,
+    nocase: true,
   })
   const limit = pLimit(5)
   const files = await Promise.all(
