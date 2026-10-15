@@ -616,10 +616,8 @@ describe('ProjectRootDocManager', function () {
             .should.equal(true)
         })
 
-        it('should unset the root doc', function (ctx) {
-          ctx.ProjectEntityUpdateHandler.promises.unsetRootDoc
-            .calledWith(ctx.project_id)
-            .should.equal(true)
+        it('leaves invalid-root replacement to the conditional automatic update', function (ctx) {
+          sinon.assert.notCalled(ctx.ProjectEntityUpdateHandler.promises.unsetRootDoc)
         })
 
         it('should try to find a new rootDoc', function (ctx) {

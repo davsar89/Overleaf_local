@@ -8,6 +8,7 @@
 # downgrade is refused, and nothing is replaced while the app runs. Last, the Electron
 # window opens the editor (Xvfb; screenshot in dist/). Run scripts/build-deb.sh first.
 #   bash scripts/check-deb.sh [ubuntu:22.04 ubuntu:24.04 ...]
+# Set OVERLEAF_BASELINE_DEB to additionally test upgrading a real older installer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1 # Git Bash on Windows would rewrite the /opt paths below
@@ -19,21 +20,41 @@ for image in "${images[@]}"; do
   docker rm -f "$name" >/dev/null 2>&1 || true
   # seccomp=unconfined lets Chromium's sandbox create its namespaces, as on a desktop.
   docker run -d --name "$name" --security-opt seccomp=unconfined -v "$dist:/dist:ro" "$image" sleep infinity >/dev/null
+  if [ -n "${OVERLEAF_BASELINE_DEB:-}" ]; then
+    docker cp "$OVERLEAF_BASELINE_DEB" "$name:/tmp/baseline.deb"
+  fi
   echo "== $image: $deb"
   docker exec -i -e deb="/dist/$deb" "$name" bash -s <<'EOF'
 set -euo pipefail
 server='/opt/Local Overleaf Desktop/resources/server'
 node="$server/runtime/node/node-v24.20.0-linux-x64/bin/node"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq "$deb" xvfb xauth imagemagick >/tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; exit 1; }
+install_deb="$deb"
+[ ! -f /tmp/baseline.deb ] || install_deb=/tmp/baseline.deb
+apt-get update -qq && apt-get install -y -qq "$install_deb" xvfb xauth imagemagick >/tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; exit 1; }
 echo "installed $(dpkg-query -W -f='${Version}, ${Installed-Size} KiB' local-overleaf-desktop)"
 useradd -m tester
 user(){ runuser -u tester -- env HOME=/home/tester "$@"; }
 start(){ user "$node" "$server/scripts/start.mjs" >/tmp/server.log 2>&1 & for i in $(seq 300); do grep -q '^READY' /tmp/server.log && break; sleep 1; done; grep '^\[timing\] workspace' /tmp/server.log || { tail -30 /tmp/server.log; exit 1; }; }
+if [ -f /tmp/baseline.deb ]; then
+  start
+  old_result=$("$node" "$server/scripts/check.mjs" | tail -1)
+  old_project=$(echo "$old_result" | sed 's/.*"projectId":"\([0-9a-f]*\)".*/\1/')
+  [ -n "$old_project" ]
+  old_root=$("$node" -e "fetch('http://localhost:8784/project/$old_project/journal-template').then(r=>r.json()).then(s=>console.log(s.rootDocPath))")
+  user "$node" "$server/scripts/stop.mjs" | tail -1
+  apt-get install -y -qq "$deb" >/tmp/upgrade.log 2>&1 || { tail -20 /tmp/upgrade.log; exit 1; }
+  start
+  new_root=$("$node" -e "fetch('http://localhost:8784/project/$old_project/journal-template').then(r=>r.json()).then(s=>console.log(s.rootDocPath))")
+  [ "$old_root" = "$new_root" ]
+  echo "real upgrade: project and main document preserved ($new_root)"
+  user "$node" "$server/scripts/stop.mjs" | tail -1
+fi
 start
 # As root, like the TeX check below: it saves receipts next to the scripts, inside /opt.
 result=$("$node" "$server/scripts/check.mjs" | tail -1); echo "$result"
 project=$(echo "$result" | sed 's/.*"projectId":"\([0-9a-f]*\)".*/\1/')
+"$node" "$server/scripts/check-main-document.mjs"
 # As the app's user: its repositories are in that user's private temp folders.
 user "$node" "$server/scripts/check-git.mjs" | sed 's/^/  /'
 user "$node" "$server/scripts/stop.mjs" | tail -1

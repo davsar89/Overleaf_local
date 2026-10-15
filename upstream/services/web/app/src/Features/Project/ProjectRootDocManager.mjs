@@ -180,7 +180,8 @@ async function ensureRootDocumentIsValid(projectId) {
     if (rootResourcePath) {
       return { rootDocId: project.rootDoc_id, rootResourcePath }
     }
-    await ProjectEntityUpdateHandler.promises.unsetRootDoc(projectId)
+    // Automatic selection replaces an invalid root conditionally. Clearing it
+    // here could erase a manual choice made since this project was read.
   }
   return await ProjectRootDocManager.promises.setRootDocAutomatically(projectId)
 }
