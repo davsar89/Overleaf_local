@@ -33,7 +33,7 @@ Remaining conversion limits and manual workarounds: [REMAINING-LIMITATIONS.md](R
 ### Ubuntu 22.04 and newer (x64)
 
 ```bash
-sudo apt install ./local-overleaf-desktop_0.1.8_amd64.deb
+sudo apt install ./local-overleaf-desktop_0.1.9_amd64.deb
 ```
 
 Then open **Local Overleaf Desktop** from the applications menu, or run
@@ -54,6 +54,11 @@ Then open **Local Overleaf Desktop** from the applications menu, or run
   files).
 - The main document is guessed: the file that reads as the whole paper. Change it with
   right-click > **Set as main document**. It is shown semi-bold with a home icon.
+  Supplementary material is only preferred when explicitly selected or when no manuscript
+  candidate exists. Changing the main document clears the previous preview and compiles the
+  new main document, including after a template change and with auto compile off.
+  Builds have no extra cooldown; typing is debounced and builds for one project run
+  one at a time.
 - The file list sorts **Auto** (the main document, then its files in reading order), by
   **Name** or by **Last modified**.
 - Uploads and imports have no size limit; file names that Windows forbids are fixed on
@@ -178,7 +183,8 @@ npm run dev:desktop     # in the app's window
 node scripts/stop.mjs --dev
 ```
 
-- Development data is in `.dev-profile`, apart from the installed app.
+- Development data is in `.dev-profile`, apart from the installed app. Set
+  `OVERLEAF_INTERNAL_HOST=127.0.0.4` with `--dev` to run beside an installed instance.
 - Frontend edits rebuild by themselves: reload after `webpack compiled` appears in
   `.dev-profile/logs/webpack.log`. Backend edits need a restart.
 

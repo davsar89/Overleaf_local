@@ -16,7 +16,7 @@ export function useRootDoc(): () => RootDocInfo {
 
   return useCallback((): RootDocInfo => {
     const rootResourcePath =
-      (rootDocId && pathInFolder(rootDocId)) || 'main.tex'
+      (rootDocId && pathInFolder(rootDocId)) || ''
     return { rootDocId, rootResourcePath }
   }, [rootDocId, pathInFolder])
 }

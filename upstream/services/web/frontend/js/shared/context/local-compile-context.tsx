@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -54,6 +55,7 @@ import {
 import { captureException } from '@/infrastructure/error-reporter'
 import OError from '@overleaf/o-error'
 import getMeta from '@/utils/meta'
+import { debugConsole } from '@/utils/debugging'
 import type { Annotation } from '../../../../types/annotation'
 import { useProjectSettingsContext } from '@/features/ide-settings/context/project-settings-context'
 import {
@@ -312,16 +314,18 @@ export const LocalCompileProvider: FC<React.PropsWithChildren> = ({
   const { signal } = useAbortController()
 
   const cleanupCompileResult = useCallback(() => {
+    setData(undefined)
     setPdfFile(undefined)
     setLogEntries(undefined)
     setLogEntryAnnotations({})
+    setRawLog(undefined)
+    setFileList(undefined)
+    setHighlights(undefined)
+    setValidationIssues(undefined)
+    setStoppedOnFirstError(false)
   }, [setPdfFile, setLogEntries, setLogEntryAnnotations])
 
   const compilingRef = useRef(false)
-
-  useEffect(() => {
-    compilingRef.current = compiling
-  }, [compiling])
 
   const _buildLogEntryAnnotations = useCallback(
     (entries: LogEntry[]) =>
@@ -353,10 +357,16 @@ export const LocalCompileProvider: FC<React.PropsWithChildren> = ({
     })
   })
 
-  // keep the root doc lookup in sync with the compiler
-  useEffect(() => {
-    compiler.getRootDocInfo = getRootDocInfo
-  }, [compiler, getRootDocInfo])
+  // Both manual choices and template conversion update the project root. Clear
+  // the old preview before paint and compile the latest root, even with auto off.
+  useLayoutEffect(() => {
+    if (compiler.updateRootDoc(getRootDocInfo)) {
+      cleanupCompileResult()
+      setError(undefined)
+      setShowLogs(false)
+      if (compiledOnce) void compiler.compile()
+    }
+  }, [compiler, getRootDocInfo, cleanupCompileResult, compiledOnce])
 
   // keep draft setting in sync with the compiler
   useEffect(() => {
@@ -456,6 +466,8 @@ export const LocalCompileProvider: FC<React.PropsWithChildren> = ({
     if (
       !compiledOnce &&
       currentDocument &&
+      getRootDocInfo().rootDocId &&
+      getRootDocInfo().rootResourcePath &&
       !initialCompileFromCache &&
       !pendingInitialCompileFromCache
     ) {
@@ -468,6 +480,7 @@ export const LocalCompileProvider: FC<React.PropsWithChildren> = ({
     initialCompileFromCache,
     pendingInitialCompileFromCache,
     compiler,
+    getRootDocInfo,
   ])
 
   useEffect(() => {
@@ -507,11 +520,13 @@ export const LocalCompileProvider: FC<React.PropsWithChildren> = ({
   useEffect(() => {
     if (!joinedOnce) return // wait for joinProject, it populates the premium flags.
     const abortController = new AbortController()
+    const generation = compiler.rootDocGeneration
 
     const recordedActions = recordedActionsRef.current
     recordedActionsRef.current = {}
 
-    if (data) {
+    if (data && data.rootDocId === rootDocId) {
+      if (data.status !== 'success') setPdfFile(undefined)
       if (data.clsiServerId) {
         setClsiServerId(data.clsiServerId) // set in scope, for PdfSynctexController
       }
@@ -539,6 +554,11 @@ export const LocalCompileProvider: FC<React.PropsWithChildren> = ({
 
         handleLogFiles(outputFiles, data, abortController.signal).then(
           (result: Record<string, any>) => {
+            if (
+              abortController.signal.aborted ||
+              generation !== compiler.rootDocGeneration
+            )
+              return
             setRawLog(result.log)
             setLogEntries(result.logEntries)
             setLogEntryAnnotations(
@@ -589,6 +609,9 @@ export const LocalCompileProvider: FC<React.PropsWithChildren> = ({
                 })
               }
             }
+          },
+          error => {
+            if (!abortController.signal.aborted) debugConsole.error(error)
           }
         )
       }
@@ -657,6 +680,8 @@ export const LocalCompileProvider: FC<React.PropsWithChildren> = ({
   }, [
     joinedOnce,
     data,
+    rootDocId,
+    compiler,
     alphaProgram,
     features,
     hasCompileLogsEvents,

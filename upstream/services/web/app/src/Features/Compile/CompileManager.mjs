@@ -1,6 +1,5 @@
 import Crypto from 'node:crypto'
 import Settings from '@overleaf/settings'
-import RedisWrapper from '../../infrastructure/RedisWrapper.mjs'
 import ProjectGetter from '../Project/ProjectGetter.mjs'
 import ProjectRootDocManager from '../Project/ProjectRootDocManager.mjs'
 import UserGetter from '../User/UserGetter.mjs'
@@ -10,7 +9,6 @@ import { RateLimiter } from '../../infrastructure/RateLimiter.mjs'
 import { callbackify, callbackifyMultiResult } from '@overleaf/promise-utils'
 import Errors from '../Errors/Errors.js'
 let CompileManager
-const rclient = RedisWrapper.client('clsi_recently_compiled')
 
 function instrumentWithTimer(fn, key) {
   return async (...args) => {
@@ -28,14 +26,8 @@ function generateBuildId() {
 }
 
 async function compile(projectId, userId, options = {}) {
-  const recentlyCompiled = await CompileManager._checkIfRecentlyCompiled(
-    projectId,
-    userId
-  )
-  if (recentlyCompiled) {
-    return { status: 'too-recently-compiled', outputFiles: [] }
-  }
-
+  // Desktop requests need no time-based cooldown. CLSI holds the project lock,
+  // and the editor debounces typing and serializes queued manual/root changes.
   try {
     const canCompile = await CompileManager._checkIfAutoCompileLimitHasBeenHit(
       options.isAutoCompile,
@@ -275,13 +267,6 @@ export default CompileManager = {
   deleteAuxFiles: callbackify(deleteAuxFiles),
 
   getProjectCompileLimits: callbackify(getProjectCompileLimits),
-
-  COMPILE_DELAY: 1, // seconds
-  async _checkIfRecentlyCompiled(projectId, userId) {
-    const key = `compile:${projectId}:${userId}`
-    const ok = await rclient.set(key, true, 'EX', this.COMPILE_DELAY, 'NX')
-    return ok !== 'OK'
-  },
 
   async _checkCompileGroupAutoCompileLimit(isAutoCompile, compileGroup) {
     if (!isAutoCompile) {

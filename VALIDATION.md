@@ -344,3 +344,36 @@ keeping combined availability at the first original statement. R2 is fixed by lo
 numeric natbib mode for restored standard numeric styles; unknown incompatible styles
 remain in comments with an explicit warning. Both have passing unit and offline live
 compile regressions. Corresponding-author email is asserted in the native Author field.
+
+
+## 0.1.9 main-document and compile-diagnostics regression checks (2026-10-15)
+
+The release fixes manuscript-versus-supplement selection, preview invalidation and
+recompilation on main-document changes, obsolete compile responses, and missing
+errors after a repeated failed build. Explicit root declarations and valid saved
+main-document choices remain authoritative. Template corrections made in place
+also request a new preview.
+
+Checked against an isolated development profile, with the installed user profile
+untouched:
+
+- Folder import selects `paper_full.tex` from the original folder.
+  Synthetic longer/newer supplements, reversed upload order, supplementary-only
+  projects and explicit supplementary roots are covered by regression tests.
+- API integration checks compare extracted PDF text before and after GMD
+  conversion; two unchanged failed builds both contain the actual TeX diagnostic.
+  A failure in `.latexmkrc` exercises compiler output without a TeX log.
+- Browser inspection confirms that changing from the supplement to the GMD
+  manuscript replaces the rendered content with auto compile off. Selecting a
+  broken root and recompiling twice shows `Undefined control sequence` at the
+  correct file and line, with no previous-document PDF offered.
+- Compiler unit tests cover unavailable root paths, queued root switches,
+  A → B → A races. Sequential local compiles have no extra cooldown. Log tests cover missing
+  TeX logs, failed log downloads and cancellation.
+- Root-selection/update tests: 20 passed; compile-manager tests: 25 passed; CLSI runner tests: 11 passed.
+  Frontend compiler/log tests: 6 passed. Desktop unit suite: 118 passed, one platform-specific skip.
+  Frontend compilation and the standard API integration suite passed.
+
+Run `OVERLEAF_CHECK_URL=<test server> node scripts/check-main-document.mjs [folder]`
+for the new API regression checks. This creates test projects, so use a test profile.
+The optional folder is read and imported; its files are not modified or committed.

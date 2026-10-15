@@ -22,6 +22,7 @@ import {
 } from '@/infrastructure/fetch-json'
 import { useFeatureFlag } from '@/shared/context/split-test-context'
 import { useProjectContext } from '@/shared/context/project-context'
+import { useDetachCompileContext } from '@/shared/context/detach-compile-context'
 import { useEditorManagerContext } from '@/features/ide-react/context/editor-manager-context'
 import useAbortController from '@/shared/hooks/use-abort-controller'
 import { signalWithTimeout } from '@/utils/abort-signal'
@@ -72,6 +73,7 @@ type Outcome =
 function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
   const { t } = useTranslation()
   const { projectId } = useProjectContext()
+  const { startCompile } = useDetachCompileContext()
   const { openDocs, openDocWithId } = useEditorManagerContext()
   const { signal } = useAbortController()
   const [state, setState] = useState<TemplateState | null>(null)
@@ -148,6 +150,9 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
       })
       if (result.unchanged) return { kind: 'unchanged' }
       setDocToOpen(result.docId)
+      // A new main document recompiles through the compile context. In-place
+      // corrections have no root change event, but still need a fresh preview.
+      if (!result.previous) startCompile()
       return {
         kind: 'switched',
         changes: result.changes,

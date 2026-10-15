@@ -70,15 +70,6 @@ describe('CompileManager', function () {
       }),
     }))
 
-    vi.doMock('../../../../app/src/infrastructure/RedisWrapper', () => ({
-      default: {
-        client: () =>
-          (ctx.rclient = {
-            auth() {},
-          }),
-      },
-    }))
-
     vi.doMock(
       '../../../../app/src/Features/Project/ProjectRootDocManager',
       () => ({
@@ -142,7 +133,6 @@ describe('CompileManager', function () {
 
   describe('compile', function () {
     beforeEach(function (ctx) {
-      ctx.CompileManager._checkIfRecentlyCompiled = sinon.stub().resolves(false)
       ctx.ProjectRootDocManager.promises.ensureRootDocumentIsValid = sinon
         .stub()
         .resolves({
@@ -170,10 +160,9 @@ describe('CompileManager', function () {
         )
       })
 
-      it('should check the project has not been recently compiled', function (ctx) {
-        ctx.CompileManager._checkIfRecentlyCompiled
-          .calledWith(ctx.project_id, ctx.user_id)
-          .should.equal(true)
+      it('accepts an immediate sequential compile without a cooldown', async ctx => {
+        await ctx.CompileManager.promises.compile(ctx.project_id, ctx.user_id, {})
+        sinon.assert.calledTwice(ctx.ClsiManager.promises.sendRequest)
       })
 
       it('should ensure that the root document is set', function (ctx) {
@@ -253,24 +242,6 @@ describe('CompileManager', function () {
         validationProblems.should.deep.equal({
           mainFile: 'no main file specified',
         })
-      })
-    })
-
-    describe('when the project has been recently compiled', function () {
-      it('should return', async function (ctx) {
-        ctx.CompileManager._checkIfAutoCompileLimitHasBeenHit = async (
-          isAutoCompile,
-          compileGroup
-        ) => true
-        ctx.CompileManager._checkIfRecentlyCompiled = sinon
-          .stub()
-          .resolves(true)
-        const { status } = await ctx.CompileManager.promises.compile(
-          ctx.project_id,
-          ctx.user_id,
-          {}
-        )
-        status.should.equal('too-recently-compiled')
       })
     })
 
@@ -401,64 +372,6 @@ describe('CompileManager', function () {
 
     it('should resolve', function () {
       expect(result).not.to.be.undefined
-    })
-  })
-
-  describe('_checkIfRecentlyCompiled', function () {
-    describe('when the key exists in redis', function () {
-      let result
-
-      beforeEach(async function (ctx) {
-        ctx.rclient.set = sinon.stub().resolves(null)
-        result = await ctx.CompileManager._checkIfRecentlyCompiled(
-          ctx.project_id,
-          ctx.user_id
-        )
-      })
-
-      it('should try to set the key', function (ctx) {
-        ctx.rclient.set
-          .calledWith(
-            `compile:${ctx.project_id}:${ctx.user_id}`,
-            true,
-            'EX',
-            ctx.CompileManager.COMPILE_DELAY,
-            'NX'
-          )
-          .should.equal(true)
-      })
-
-      it('should resolve with true', function () {
-        result.should.equal(true)
-      })
-    })
-
-    describe('when the key does not exist in redis', function () {
-      let result
-
-      beforeEach(async function (ctx) {
-        ctx.rclient.set = sinon.stub().resolves('OK')
-        result = await ctx.CompileManager._checkIfRecentlyCompiled(
-          ctx.project_id,
-          ctx.user_id
-        )
-      })
-
-      it('should try to set the key', function (ctx) {
-        ctx.rclient.set
-          .calledWith(
-            `compile:${ctx.project_id}:${ctx.user_id}`,
-            true,
-            'EX',
-            ctx.CompileManager.COMPILE_DELAY,
-            'NX'
-          )
-          .should.equal(true)
-      })
-
-      it('should resolve with false', function () {
-        result.should.equal(false)
-      })
     })
   })
 

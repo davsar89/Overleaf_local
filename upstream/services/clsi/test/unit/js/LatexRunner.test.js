@@ -79,6 +79,12 @@ describe('LatexRunner', () => {
   })
 
   describe('runLatex', () => {
+    it('records a nonzero exit without relying on latexmk wording', async ctx => {
+      ctx.commandRunnerOutput.exitCode = 12
+      await new Promise(resolve => ctx.call(resolve))
+      expect(ctx.stats['latexmk-errors']).to.equal(1)
+    })
+
     describe('normally', () => {
       beforeEach(async ctx => {
         await new Promise((resolve, reject) => {
@@ -94,6 +100,7 @@ describe('LatexRunner', () => {
           ctx.project_id,
           [
             'latexmk',
+            '-g',
             '-cd',
             '-jobname=output',
             '-auxdir=$COMPILE_DIR',
@@ -153,6 +160,7 @@ describe('LatexRunner', () => {
       it('should set the appropriate latexmk flag', ctx => {
         ctx.CommandRunner.run.should.have.been.calledWith(ctx.project_id, [
           'latexmk',
+            '-g',
           '-cd',
           '-jobname=output',
           '-auxdir=$COMPILE_DIR',
@@ -243,6 +251,7 @@ describe('LatexRunner', () => {
       it('should set the appropriate flags', ctx => {
         ctx.CommandRunner.run.should.have.been.calledWith(ctx.project_id, [
           'latexmk',
+            '-g',
           '-cd',
           '-jobname=output',
           '-auxdir=$COMPILE_DIR',

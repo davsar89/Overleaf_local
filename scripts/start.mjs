@@ -15,7 +15,8 @@ const upstream = path.join(root,'upstream')
 const dev = process.argv.includes('--dev'), win = process.platform==='win32'
 // Linux keeps the workspace in XDG's data folder (~/.local/share), like desktop.cjs.
 const profile = path.resolve(process.env.OVERLEAF_DESKTOP_PROFILE || (dev ? path.join(root,'.dev-profile') : win ? path.join(process.env.LOCALAPPDATA,'LocalOverleafDesktop') : path.join(process.env.XDG_DATA_HOME || path.join(process.env.HOME,'.local/share'),'LocalOverleafDesktop')))
-const host = runtime.host
+// A development profile can run beside the installed app on another loopback IP.
+const host = dev ? (process.env.OVERLEAF_INTERNAL_HOST || runtime.host) : runtime.host
 // The window's address: port 8784, or the next free one when another program holds it (a second
 // copy of this app stops at the fixed internal ports below instead). The same programs give the
 // same port, so what the browser keeps per address (UI choices) stays. An explicit port is kept.

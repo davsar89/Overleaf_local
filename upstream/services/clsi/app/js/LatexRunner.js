@@ -91,7 +91,10 @@ function runLatex(projectId, options, callback) {
         output?.stdout?.match(/^Run number \d+ of .*latex/gm)?.length || // TeXLive 2022 and later
         output?.stderr?.match(/^Run number \d+ of .*latex/gm)?.length || // TeXLive 2021 and earlier
         0
-      const failed = output?.stdout?.match(/^Latexmk: Errors/m) != null ? 1 : 0
+      const failed =
+        output?.exitCode != null
+          ? Number(output.exitCode !== 0)
+          : Number(/^Latexmk: Errors/m.test(output?.stdout || ''))
       // counters from latexmk output
       stats['latexmk-errors'] = failed
       stats['latex-runs'] = runs
@@ -175,6 +178,9 @@ function _buildLatexCommand(mainFile, opts = {}) {
   // Basic command and flags
   command.push(
     'latexmk',
+    // Resource sync deletes output.pdf and output.log. A cached failed run must
+    // therefore run TeX again, rather than return an error without diagnostics.
+    '-g',
     '-cd',
     '-jobname=output',
     '-auxdir=$COMPILE_DIR',

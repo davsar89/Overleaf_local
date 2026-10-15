@@ -125,6 +125,24 @@ export function pickRootDoc(files) {
   const full = pool.filter(file => documentClass(file.content) !== 'standalone')
   pool = full.length ? full : pool.length ? pool : withClass
 
+  // An explicit root may intentionally be a supplement. Otherwise, its length
+  // or modification time should not make it outrank the manuscript.
+  const declared = withClass.filter(file => rootTargets.has(file.path))
+  const manuscripts = pool.filter(file => {
+    const title =
+      uncommented(file.content).match(/\\title\s*\{([^}]*)\}/)?.[1] || ''
+    return !(
+      /(?:^|[^a-z])(supplement(?:ary)?|supporting[ _-]+(?:information|material))(?:[^a-z]|$)/i.test(
+        Path.basename(file.path)
+      ) ||
+      /^agutexsi/i.test(documentClass(file.content)) ||
+      /^\s*(supplement(?:ary)?\b|supporting\s+(information|material)\b)/i.test(
+        title
+      )
+    )
+  })
+  pool = declared.length ? declared : manuscripts.length ? manuscripts : pool
+
   const mtimes = new Set(pool.map(file => file.mtime).filter(Boolean))
   const newest = mtimes.size > 1 ? Math.max(...mtimes) : null
   const depth = file => file.path.split('/').length - 1

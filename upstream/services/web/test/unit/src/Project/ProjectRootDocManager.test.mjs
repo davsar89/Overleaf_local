@@ -76,13 +76,32 @@ describe('ProjectRootDocManager', function () {
 
   describe('setRootDocAutomatically', function () {
     beforeEach(function (ctx) {
+      ctx.ProjectGetter.promises.getProject = sinon.stub().resolves({rootDoc_id: null})
       ctx.ProjectEntityUpdateHandler.promises.setRootDoc = sinon
         .stub()
-        .resolves()
+        .resolves({rootDocId: ctx.docId2, rootResourcePath: '/main.tex'})
       ctx.ProjectEntityUpdateHandler.isPathValidForRootDoc = sinon
         .stub()
         .returns(true)
     })
+    it('preserves a valid root selected manually or by template conversion', async ctx => {
+      ctx.ProjectGetter.promises.getProject.resolves({rootDoc_id: ctx.docId3})
+      ctx.ProjectEntityHandler.promises.getDocPathFromProjectByDocId = sinon.stub().resolves('/chosen_gmd.tex')
+      const result = await ctx.ProjectRootDocManager.promises.setRootDocAutomatically(ctx.project_id)
+      expect(result.rootDocId).to.equal(ctx.docId3)
+      sinon.assert.notCalled(ctx.ProjectEntityUpdateHandler.promises.setRootDoc)
+    })
+
+    it('preserves a choice made while automatic detection reads the files', async ctx => {
+      ctx.ProjectEntityHandler.promises.getAllDocs = sinon.stub().resolves({'/main.tex': {_id: ctx.docId2, lines: ['\\documentclass{article}']}})
+      ctx.ProjectEntityUpdateHandler.promises.setRootDoc.resolves(null)
+      ctx.ProjectGetter.promises.getProject.onSecondCall().resolves({rootDoc_id: ctx.docId3})
+      ctx.ProjectEntityHandler.promises.getDocPathFromProjectByDocId = sinon.stub().resolves('/chosen_gmd.tex')
+      const result = await ctx.ProjectRootDocManager.promises.setRootDocAutomatically(ctx.project_id)
+      sinon.assert.calledWith(ctx.ProjectEntityUpdateHandler.promises.setRootDoc, ctx.project_id, ctx.docId2, null)
+      expect(result.rootDocId).to.equal(ctx.docId3)
+    })
+
     describe('when there is a suitable root doc', function () {
       beforeEach(async function (ctx) {
         ctx.docs = {

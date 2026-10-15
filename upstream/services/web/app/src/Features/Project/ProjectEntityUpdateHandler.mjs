@@ -202,7 +202,7 @@ async function updateDocLines(
   return { rev, modified }
 }
 
-async function setRootDoc(projectId, rootDocId) {
+async function setRootDoc(projectId, rootDocId, expectedRootDocId = undefined) {
   logger.debug({ projectId, rootDocId }, 'setting root doc')
   if (projectId == null || rootDocId == null) {
     throw new Errors.InvalidError('missing arguments (project or doc)')
@@ -213,10 +213,17 @@ async function setRootDoc(projectId, rootDocId) {
       rootDocId
     )
   if (ProjectEntityUpdateHandler.isPathValidForRootDoc(rootResourcePath)) {
-    await Project.updateOne(
-      { _id: projectId },
+    const result = await Project.updateOne(
+      {
+        _id: projectId,
+        ...(expectedRootDocId !== undefined
+          ? { rootDoc_id: expectedRootDocId }
+          : {}),
+      },
       { rootDoc_id: rootDocId }
     ).exec()
+    if (expectedRootDocId !== undefined && result.matchedCount === 0)
+      return null
   } else {
     throw new Errors.UnsupportedFileTypeError(
       'invalid file extension for root doc'

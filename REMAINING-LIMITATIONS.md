@@ -1,4 +1,4 @@
-# Remaining conversion limits in Local Overleaf Desktop 0.1.8
+# Remaining conversion limits in Local Overleaf Desktop 0.1.9
 
 Template conversion prepares an editable manuscript; it does not certify journal submission compliance. A successful PDF and “No automatic changes needed” do not establish that all author information, declarations, scientific material, or submission requirements are complete.
 

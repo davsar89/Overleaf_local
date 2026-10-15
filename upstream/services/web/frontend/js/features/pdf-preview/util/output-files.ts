@@ -119,16 +119,26 @@ export async function handleLogFiles(
   }
 
   const logFile = outputFiles.get('output.log')
+  const logProblems: string[] = []
+  async function readLog(file: PDFFile, limit: number) {
+    try {
+      return await fetchFileWithSizeLimit(
+        buildURL(file, data.pdfDownloadDomain),
+        signal,
+        limit
+      )
+    } catch (error) {
+      if (signal.aborted) throw error
+      logProblems.push(`Could not read ${file.path}.`)
+      return null
+    }
+  }
 
   if (logFile) {
-    result.log = await fetchFileWithSizeLimit(
-      buildURL(logFile, data.pdfDownloadDomain),
-      signal,
-      MAX_LOG_SIZE
-    )
+    result.log = await readLog(logFile, MAX_LOG_SIZE)
     try {
       let { errors, warnings, typesetting } = HumanReadableLogs.parse(
-        result.log,
+        result.log || '',
         {
           ignoreDuplicates: true,
         }
@@ -141,7 +151,8 @@ export async function handleLogFiles(
 
       accumulateResults({ errors, warnings, typesetting })
     } catch (e) {
-      debugConsole.warn(e) // ignore failure to parse the log file, but log a warning
+      debugConsole.warn(e)
+      logProblems.push('Could not parse output.log.')
     }
   }
 
@@ -153,19 +164,43 @@ export async function handleLogFiles(
     }
   }
   for (const blgFile of blgFiles) {
-    const log = await fetchFileWithSizeLimit(
-      buildURL(blgFile, data.pdfDownloadDomain),
-      signal,
-      MAX_BIB_LOG_SIZE_PER_FILE
-    )
+    const log = await readLog(blgFile, MAX_BIB_LOG_SIZE_PER_FILE)
+    if (log === null) continue
     try {
       const { errors, warnings } = new BibLogParser(log, {
         maxErrors: 100,
       }).parse()
       accumulateResults({ errors, warnings }, 'BibTeX:')
     } catch (e) {
-      // BibLog parsing errors are ignored
+      logProblems.push(`Could not parse ${blgFile.path}.`)
     }
+  }
+
+  const failed =
+    ['failure', 'stopped-on-first-error', 'error', 'exited'].includes(
+      data.status
+    ) || Boolean(data.stats?.['latexmk-errors'])
+  if ((failed && result.logEntries.errors.length === 0) || logProblems.length) {
+    const raw = [result.log || '']
+    for (const name of ['output.stdout', 'output.stderr']) {
+      const file = outputFiles.get(name)
+      if (file) {
+        const text = await readLog(file, MAX_LOG_SIZE)
+        if (text) raw.push(`${name}:\n${text}`)
+      }
+    }
+    const message = failed
+      ? 'Compilation failed. See the raw logs for compiler output.'
+      : 'Compilation diagnostics could not be read. Recompile to regenerate the logs.'
+    raw.push(message, ...logProblems)
+    result.log = raw.filter(Boolean).join('\n\n')
+    result.logEntries.errors.push({
+      key: generateEntryKey(),
+      level: 'error',
+      message,
+      content: logProblems.join(' '),
+      raw: result.log,
+    })
   }
 
   result.logEntries.all = [
@@ -294,33 +329,15 @@ async function fetchFileWithSizeLimit(
   signal: AbortSignal,
   maxSize: number
 ): Promise<string> {
+  const response = await fetch(url, { signal })
+  if (!response.ok || !response.body)
+    throw new Error('Failed to fetch log file')
   let result = ''
-  try {
-    const abortController = new AbortController()
-    // abort fetching the log file if the main signal is aborted
-    signal.addEventListener('abort', () => {
-      abortController.abort()
-    })
-
-    const response = await fetch(url, {
-      signal: abortController.signal,
-    })
-
-    if (!response.ok) {
-      throw new Error('Failed to fetch log file')
-    }
-
-    const reader = response.body?.pipeThrough(new TextDecoderStream())
-    if (reader) {
-      for await (const chunk of reader) {
-        result += chunk
-        if (result.length > maxSize) {
-          abortController.abort()
-        }
-      }
-    }
-  } catch (e) {
-    debugConsole.warn(e) // ignore failure to fetch the log file, but log a warning
+  for await (const chunk of response.body.pipeThrough(
+    new TextDecoderStream()
+  )) {
+    result += chunk
+    if (result.length >= maxSize) return result.slice(0, maxSize)
   }
   return result
 }

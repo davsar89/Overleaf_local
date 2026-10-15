@@ -37,6 +37,20 @@ function setRootDocAutomaticallyInBackground(projectId) {
 // Desktop: the main document is the best-looking full document (TexStructure.pickRootDoc), not
 // the first or smallest file with a \documentclass
 async function setRootDocAutomatically(projectId) {
+  const project = await ProjectGetter.promises.getProject(projectId, {
+    rootFolder: 1,
+    rootDoc_id: 1,
+  })
+  if (!project) throw new Error('project not found')
+  if (project.rootDoc_id) {
+    const rootResourcePath =
+      await ProjectEntityHandler.promises.getDocPathFromProjectByDocId(
+        project,
+        project.rootDoc_id
+      )
+    if (rootResourcePath)
+      return { rootDocId: project.rootDoc_id, rootResourcePath }
+  }
   const docs = await ProjectEntityHandler.promises.getAllDocs(projectId)
   const rootPath = pickRootDoc(
     Object.entries(docs).map(([path, doc]) => ({
@@ -46,10 +60,13 @@ async function setRootDocAutomatically(projectId) {
   )
   const doc = rootPath && docs[`/${rootPath}`]
   if (doc?._id) {
-    return await ProjectEntityUpdateHandler.promises.setRootDoc(
+    const result = await ProjectEntityUpdateHandler.promises.setRootDoc(
       projectId,
-      doc._id
+      doc._id,
+      project.rootDoc_id ?? null
     )
+    // A manual/template choice made while reading the files wins the race.
+    return result ?? (await ensureRootDocumentIsValid(projectId))
   }
 }
 

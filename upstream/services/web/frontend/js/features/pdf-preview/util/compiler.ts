@@ -41,6 +41,9 @@ export default class DocumentCompiler {
   defaultOptions: CompileOptions
   debouncedAutoCompile: DebouncedFunc<() => void>
   getRootDocInfo: () => RootDocInfo
+  rootDocGeneration = 0
+  private rootDocInfo: RootDocInfo
+  private pendingCompile?: CompileOptions
 
   constructor({
     compilingRef,
@@ -81,6 +84,7 @@ export default class DocumentCompiler {
     this.signal = signal
     this.openDocs = openDocs
     this.getRootDocInfo = getRootDocInfo
+    this.rootDocInfo = getRootDocInfo()
 
     this.clsiServerId = null
     this.error = undefined
@@ -102,6 +106,20 @@ export default class DocumentCompiler {
     )
   }
 
+  updateRootDoc(getRootDocInfo: () => RootDocInfo) {
+    this.getRootDocInfo = getRootDocInfo
+    const next = getRootDocInfo()
+    if (
+      next.rootDocId === this.rootDocInfo.rootDocId &&
+      next.rootResourcePath === this.rootDocInfo.rootResourcePath
+    )
+      return false
+    this.rootDocInfo = next
+    this.rootDocGeneration++
+    this.debouncedAutoCompile.cancel()
+    return true
+  }
+
   // The main "compile" function.
   // Call this directly to run a compile now, otherwise call debouncedAutoCompile.
   async compile(options: CompileOptions = {}) {
@@ -111,21 +129,22 @@ export default class DocumentCompiler {
       return
     }
 
-    // set "compiling" to true (in the React component's state), and return if it was already true
-    const wasCompiling = this.compilingRef.current
-    this.setCompiling(true)
-
-    if (wasCompiling) {
-      if (options.isAutoCompileOnChange) {
-        this.debouncedAutoCompile()
-      }
+    const root = this.getRootDocInfo()
+    if (!root.rootDocId || !root.rootResourcePath || this.signal.aborted) return
+    if (this.compilingRef.current) {
+      this.pendingCompile = options
       return
     }
+    // Own the lock synchronously: React state updates can be batched.
+    this.compilingRef.current = true
+    this.setCompiling(true)
+    const generation = this.rootDocGeneration
 
     try {
       await this.openDocs.awaitBufferedOps(
         signalWithTimeout(this.signal, PENDING_OP_MAX_WAIT)
       )
+      if (generation !== this.rootDocGeneration || this.signal.aborted) return
 
       // reset values
       this.setChangedAt(0) // TODO: wait for doc:saved?
@@ -153,6 +172,7 @@ export default class DocumentCompiler {
         `/project/${this.projectId}/compile?${params}`,
         { body, signal: this.signal }
       )
+      if (generation !== this.rootDocGeneration || this.signal.aborted) return
 
       const compileTimeClientE2E = Math.ceil(performance.now() - t0)
       const { deliveryLatencies, firstRenderDone } = trackPdfDownload(
@@ -176,11 +196,16 @@ export default class DocumentCompiler {
       }
       this.setData(data)
     } catch (error: any) {
+      if (generation !== this.rootDocGeneration || this.signal.aborted) return
       debugConsole.error(error)
       this.cleanupCompileResult()
       this.setError(error.info?.statusCode === 429 ? 'rate-limited' : 'error')
     } finally {
+      this.compilingRef.current = false
       this.setCompiling(false)
+      const pending = this.pendingCompile
+      this.pendingCompile = undefined
+      if (pending && !this.signal.aborted) void this.compile(pending)
     }
   }
 
@@ -223,6 +248,9 @@ export default class DocumentCompiler {
 
   // send a request to stop the current compile
   stopCompile() {
+    this.rootDocGeneration++
+    this.pendingCompile = undefined
+    this.debouncedAutoCompile.cancel()
     // NOTE: no stoppingCompile state, as this should happen fairly quickly
     // and doesn't matter if it runs twice.
 
@@ -230,14 +258,10 @@ export default class DocumentCompiler {
 
     return postJSON(`/project/${this.projectId}/compile/stop?${params}`, {
       signal: this.signal,
+    }).catch(error => {
+      debugConsole.error(error)
+      this.setError('error')
     })
-      .catch(error => {
-        debugConsole.error(error)
-        this.setError('error')
-      })
-      .finally(() => {
-        this.setCompiling(false)
-      })
   }
 
   // send a request to clear the cache

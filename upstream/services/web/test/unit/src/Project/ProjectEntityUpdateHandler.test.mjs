@@ -582,6 +582,14 @@ describe('ProjectEntityUpdateHandler', function () {
         .should.equal(true)
     })
 
+    it('does not replace a root that changed during automatic detection', async ctx => {
+      ctx.ProjectEntityHandler.promises.getDocPathByProjectIdAndDocId.resolves('/main.tex')
+      ctx.ProjectModel.updateOne.returns({exec: sinon.stub().resolves({matchedCount: 0})})
+      const result = await ctx.ProjectEntityUpdateHandler.promises.setRootDoc(projectId, ctx.rootDocId, null)
+      expect(result).to.equal(null)
+      sinon.assert.calledWith(ctx.ProjectModel.updateOne, {_id: projectId, rootDoc_id: null}, {rootDoc_id: ctx.rootDocId})
+    })
+
     it("should not call Project.updateOne when the doc doesn't exist", async function (ctx) {
       ctx.ProjectEntityHandler.promises.getDocPathByProjectIdAndDocId.rejects(
         Errors.NotFoundError

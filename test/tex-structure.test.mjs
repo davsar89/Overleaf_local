@@ -64,3 +64,25 @@ test('Auto order: main document, its .tex in reading order, bibliography, figure
   const order=fileTreeOrder(files({'main.tex':main,'sec/a.tex':'\\includegraphics{first.png}','sec/b.tex':'B','img/first.png':'','img/second.pdf':'','refs.bib':'','zz.tex':'','notes.txt':''}),'main.tex')
   assert.deepEqual(order,['main.tex','sec/b.tex','sec/a.tex','refs.bib','img/second.pdf','img/first.png','zz.tex','notes.txt'])
 })
+
+
+test('supplementary documents do not outrank manuscripts, even when longer and newer', () => {
+  const cases = [
+    ['study_supplementary.tex', paper.repeat(4)],
+    ['study_supporting-information.tex', paper.repeat(4)],
+    ['extra.tex', paper.replace('Waves in the upper ocean', 'Supplementary material for the article').repeat(4)],
+    ['extra.tex', paper.replace('{article}', '{agutexSI2019}').repeat(4)],
+  ]
+  for (const [path, content] of cases) {
+    const candidates = files({'study_full.tex': {content: paper, mtime: 1}, [path]: {content, mtime: 2}})
+    assert.equal(pickRootDoc(candidates), 'study_full.tex')
+    assert.equal(pickRootDoc(candidates.reverse()), 'study_full.tex')
+    assert.equal(pickRootDoc(candidates.filter(f => f.path === path)), path)
+    assert.equal(pickRootDoc([...candidates, {path: '.latexmkrc', content: `@default_files = ('${path}');`}]), path)
+  }
+})
+
+
+test('an explicit standalone root also takes precedence over a manuscript', () => {
+  assert.equal(pickRootDoc(files({'paper.tex': paper, 'diagram.tex': formula.replace('{article}', '{standalone}'), '.latexmkrc': "@default_files = ('diagram.tex');"})), 'diagram.tex')
+})
