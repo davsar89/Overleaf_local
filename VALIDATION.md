@@ -364,16 +364,30 @@ untouched:
   conversion; two unchanged failed builds both contain the actual TeX diagnostic.
   A failure in `.latexmkrc` exercises compiler output without a TeX log.
 - Browser inspection confirms that changing from the supplement to the GMD
-  manuscript replaces the rendered content with auto compile off. Selecting a
+  manuscript replaces the rendered content with auto compile both off and on.
+  An in-place GMD correction also refreshed the PDF with auto compile off. Selecting a
   broken root and recompiling twice shows `Undefined control sequence` at the
   correct file and line, with no previous-document PDF offered.
 - Compiler unit tests cover unavailable root paths, queued root switches,
   A → B → A races. Sequential local compiles have no extra cooldown. Log tests cover missing
   TeX logs, failed log downloads and cancellation.
-- Root-selection/update tests: 20 passed; compile-manager tests: 25 passed; CLSI runner tests: 11 passed.
+- Root-selection/update and invalid-root recovery tests: 31 passed; compile-manager tests: 25 passed; CLSI runner tests: 11 passed.
   Frontend compiler/log tests: 6 passed. Desktop unit suite: 118 passed, one platform-specific skip.
   Frontend compilation and the standard API integration suite passed.
 
 Run `OVERLEAF_CHECK_URL=<test server> node scripts/check-main-document.mjs [folder]`
 for the new API regression checks. This creates test projects, so use a test profile.
 The optional folder is read and imported; its files are not modified or committed.
+
+
+Final installer checks passed on **Ubuntu 22.04 and Ubuntu 24.04**, using the
+0.1.8 installer as the upgrade baseline. Both preserved the existing test project
+and its main document, passed the standard application and new main-document API
+checks, Git sync checks, and all bundled TeX-engine fixtures. Same-version overwrite
+and downgrade protection, refusal to replace a running app, and desktop launch
+were checked. The screenshots are in `dist/deb-window-ubuntu-22-04.png` and
+`dist/deb-window-ubuntu-24-04.png` (generated, not committed).
+
+The final installer was built from commit `29c65c6` and includes that source history.
+Only this validation record was updated after packaging. No installation or project
+changes were made to the user's installed application.
