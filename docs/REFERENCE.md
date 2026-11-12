@@ -33,17 +33,47 @@ together, and what each check covers.
 
 ## Projects and files
 
-**Existing folder**
+**The project's folder** (`FolderLink/FolderLinkManager.mjs`, rules in `FolderPlan.mjs`)
 
-- **New project > Existing folder** imports a copy of a folder as a new project named
-  after it. The folder itself isn't changed.
-- Its `.git` folder and build files (`.aux`, `.log`, `.synctex.gz` …) are skipped. The
-  folder needs at least one `.tex` file.
+- Every project is a folder on disk, kept equal to the project both ways. A project gets one
+  in `Documents/Local Overleaf` (named after it, numbered when taken) the first time it
+  opens; development profiles use `.dev-profile/projects`.
+- **New project > Existing folder** makes a folder a project, named after it, without
+  copying it. The folder needs a `.tex` file. A folder inside another project's folder (or
+  holding one) is refused; opening a project's folder again opens that project.
+- The project holds the files LaTeX uses: text files the editor opens (`.tex .bib .cls .sty
+  .bst .txt .md .py .m` …), images (`.pdf .png .jpg .eps .svg` …), fonts, and data tables
+  (`.csv .dat .tsv .pgf`). Not the main document's PDF, dot folders, `.git*` files, build
+  files (`.aux .log .synctex.gz .bbl` …) or names Windows can't hold. Other files (data,
+  archives, code output) stay in the folder only.
+- The editor sends edits every 0.25 s; they reach the file 0.25 s after the last one (1 s at
+  most while typing). A save in the folder reaches the open editor in about 0.5 s, with no
+  "changed externally" popup. A compile first takes in a save just made in the folder; it
+  doesn't wait for the file to receive the editor's edits, which the project already has.
+  Measured on a 336-file paper in the window: typing to file 0.8–0.9 s.
+- When both sides changed a file, the disk wins; for a text file, the editor's edits are
+  kept except on the lines the disk's save changed and the lines next to them
+  (`git merge-file`; without Git the disk's text is taken whole). A save of an older copy,
+  one without what the app last wrote to the file, changes those lines back, so on them
+  the older copy wins. A keystroke made during that merge is never lost: the document's
+  version is checked when the merge is written, and a newer one starts the merge again.
+- A rename, on either side, keeps the document (its history and open tab). Adds and deletes
+  follow both ways. A file keeps its encoding (UTF-8, Latin-1) and line endings (CRLF) when
+  the editor writes it.
+- Each compile writes `<main>.pdf` and `<main>.log` next to the main document (through a
+  temporary file, so a PDF viewer never reads half a file).
+- Safety: a run that would empty one side (a folder swapped or a drive unplugged) is refused
+  and logged. A project whose folder is gone gets it written again from the project when it
+  opens, if the folder's parent is there. A save that lands while a run writes is never
+  overwritten: the file's size and time are checked first.
+- Quitting writes the editors' last edits to their folders before the services stop.
+- Deleting a project keeps its folder; renaming one keeps the folder's name. To move a
+  project's folder, open it at its new place with **Existing folder** (a new project).
 
 **The main document** (the one **Recompile** compiles)
 
-- After a ZIP, folder or Git import, it is the file that reads as the whole document: one
-  with `\documentclass` that no other file includes.
+- After a ZIP import, opening a folder or cloning, it is the file that reads as the whole
+  document: one with `\documentclass` that no other file includes.
 - It prefers a title, sections and a bibliography, more included files and text, a name
   like `main` or `paper` (not `test`, `figure` or `response`), a shallower folder and a
   newer date.
@@ -86,31 +116,34 @@ together, and what each check covers.
 
 ## Git sync
 
-**Linking a project**
+**In the project's folder** (`GitSync/GitSyncManager.mjs`)
 
-- **New project > Git repository** clones a repository, over HTTPS or SSH, from any host.
-- **Existing folder** on a folder inside a Git repository offers **Open linked**: Sync then
-  writes and commits in that folder.
-- **Tools > Set up Git** gives any other project a repository in the app's data folder,
+- Git sync is on when the project's folder is in a Git repository, at its top or in a
+  subfolder the repository doesn't ignore. The repository is the user's own: commits made
+  there with other tools are the project's too.
+- **New project > Git repository** clones a repository, over HTTPS or SSH, from any host,
+  into `Documents/Local Overleaf/<repository name>`, and opens it. An empty repository gives
+  an empty project.
+- **Tools > Set up Git** makes any other project's folder a repository (branch `main`),
   with an optional remote.
 - Git must be installed (on Windows, Git for Windows).
 
 **Sync** (top bar, or **Tools > Sync with Git**)
 
-- Lists the project's changes with a commit message. Enter commits them in the folder,
-  merges new commits from the folder and the remote into the project, and pushes.
-- Files reach the folder only then.
-- Stops on uncommitted changes in the folder, and on clashing edits, which **Keep my
-  version** or **Use the remote version** settles (History can undo either).
-- Never force-pushes, and never touches files the project doesn't hold (`.gitignore`, CI
-  files, other folders of the repository).
-- Refuses a changed file over 100 MB, and over 1000 MB of project files.
+- Lists the project's changes with a commit message. Enter commits them, merges the
+  remote's branch in the folder (the project takes the merged files), and pushes; commits
+  made in the folder go with it.
+- Stages only the files the project holds (and the main document's PDF when the repository
+  already tracks it), never the repository's others or files it ignores.
+- Clashing edits stop it; **Keep my version** or **Use the remote version** settles them
+  (History can undo either).
+- Never force-pushes. Refuses a changed file over 100 MB.
 
 **New commits elsewhere**
 
 - While a linked project is open, the app fetches every 2 minutes, when you come back to
   the window, and after each Sync. It never opens a sign-in window for this.
-- When the remote, or the folder, has commits the project doesn't have yet:
+- When the remote has commits the folder's branch doesn't have yet:
   - Sync with Git opens by itself when the project opens, listing the newest commits;
   - later, your next edit is held back and the same dialog asks first;
   - **Not now** stops the asking until another commit arrives;
@@ -128,9 +161,8 @@ together, and what each check covers.
 **Settings and folders**
 
 - **Tools > Git settings** changes the remote, tests the connection, switches branch, and
-  stops syncing (the folder stays).
-- **File > Show project folder** opens the linked folder. For a project without Git, it
-  opens the compile folder, where edits aren't saved.
+  stops syncing (the folder and its repository stay).
+- **File > Show project folder** opens the project's folder.
 - **File > Back to your projects** returns to the project list.
 
 ## AGU tools
@@ -141,7 +173,7 @@ together, and what each check covers.
   and Physics (ACP) as journal choices. Both use the bundled Copernicus 7.16 package,
   with `manuscript` layout, page/line numbers and `copernicus.bst`.
 - Conversions write `_gmd.tex` or `_acp.tex` beside the main document, retain the original,
-  and support switching between these journals, AGU and standard article. Overwritten
+  and support switching between these journals, AGU and the preprint. Overwritten
   manuscripts get the same History/revert protection. Switching/reverting clears stale
   compilation auxiliary files so natbib and apacite bibliography formats do not collide.
 - GMD uses a combined Code and data availability statement before appendices. ACP accepts
@@ -189,11 +221,16 @@ https://www.atmospheric-chemistry-and-physics.net/submission.html#manuscriptcomp
 The existing AGU behavior is described below.
 
 
-- Switches the main document between a standard article and the AGU journal template
-  (`agujournal2019`), or between AGU journals.
+- Switches the main document between a preprint for arXiv or ESSOAr (plain `article`) and
+  the AGU journal template (`agujournal2019`), or between AGU journals.
 - The original stays as it is. The result goes to a file next to it, named for the
-  template (`main.tex` → `main_agu.tex`, and back to `main_article.tex`), which opens and
+  template (`main.tex` → `main_agu.tex`, and back to `main_arxiv.tex`), which opens and
   becomes the main document. A file already named so is edited in place.
+- The preprint is arXiv's layout: `\pdfoutput=1` first (arXiv's switch to pdfLaTeX),
+  `\documentclass[11pt,a4paper]{article}` unless the original's class line was kept, and
+  `\usepackage[margin=2.5cm]{geometry}` unless the document sets its margins. For arXiv,
+  **Export with inline bibliography** writes the bibliography into the `.tex`; for ESSOAr,
+  upload the PDF each compile saves next to the document.
 - It rewrites the class and title block, adds the class files and AGU's required sections
   as `=...=` placeholders, and keeps the body text. natbib and biblatex citations become
   apacite's `\cite`/`\citeA` (natbib stays when the document has its own
@@ -279,6 +316,13 @@ PDF and image tools, scientific classes, graphics and common fonts.
   holds it.
 - Internal services listen on `127.0.0.3` at fixed ports; a second copy of the app is
   refused there, before any database starts.
+- The services start together with Mongo and Redis, their clients waiting for them. Web
+  starts with them too, unless the list of migrations changed: then after the migrations.
+  Overleaf's notifications service doesn't run, as its notices (invites, affiliations,
+  groups) need other users.
+- A compile copies only the images and other files whose bytes changed into its compile
+  folder, so LaTeX doesn't convert unchanged figures again (epstopdf) after the project is
+  reopened. It skips the qpdf pass that prepares a PDF for streaming over the web.
 - The editor and its internal API share one process (port 4000).
 - This is one personal workspace, shared by the local browser sessions.
 
@@ -365,19 +409,29 @@ downloads).
   count and latexindent;
 - switches a project to AGU (GRL): writes `main_agu.tex` as the new main document and
   leaves `main.tex` unchanged; compiles with BibTeX; changes the journal in place;
-  switches back to `main_article.tex` and to AGU again; reverts twice; refuses a folder
+  switches to the preprint `main_arxiv.tex` (arXiv's layout lines) and to AGU again;
+  reverts twice; refuses a folder
   named like the target file;
 - file and name rules: project names with LaTeX special characters, accents, Greek, CJK
   and emoji compile; a 120 MB file uploads and downloads unchanged; a file uploaded with a
   folder path lands in that folder;
-- **Existing folder** imports without build files and `.git`, and refuses a folder without
-  a `.tex` file, a path outside the folder, a count mismatch and two colliding names;
+- **Existing folder** opens a folder as a project without its build files, data and `.git`,
+  and refuses a folder without a `.tex` file, and a path with no folder;
 - **Make a copy** copies a project with folders; deleting a folder with a file reaches
   History; files in subfolders aren't listed as compile output; **Stop** ends a compile;
   a ZIP import picks the paper over a short `formula.tex` beside it.
 
-**`npx electron scripts/check-editor-ui.mjs`** drives a visible window with real mouse and
-keyboard:
+**`node scripts/check-folder.mjs`** on a folder changed as another editor or an AI agent
+would, with an editor client over the WebSocket: what the project holds; a save reaching
+the open document with no popup, typing reaching the file (with the delays); edits at once
+on both sides merged, overlapping ones settled for the disk; 40 keystrokes during a save,
+none lost; renames keeping the document both ways; adds and deletes; CRLF kept; a compile
+taking a save just made and writing `main.pdf` and `main.log`; an emptied folder refused; a
+deleted folder written again and watched.
+
+**`npx electron scripts/check-editor-ui.mjs`** drives a window with real mouse and keyboard
+(on Ubuntu, under `xvfb-run -a -s "-screen 0 1700x1200x24"` to keep it off screen; the window
+is 1600 px wide, and xvfb-run's default 1280 px screen squeezes it):
 
 - right-click **Go to code location** in the PDF (and Shift, Escape, scroll,
   double-click);
@@ -388,15 +442,17 @@ keyboard:
   **Set as main document**;
 - the Tools menu: an AGU switch opening `main_agu.tex` as the new main document, and the
   PU estimate;
-- **Existing folder** through the folder picker; the file list's Auto and Name order;
+- **Existing folder** through its path field; the file list's Auto and Name order;
 - Git: clone, Sync with Enter, new commits asking on opening and before an edit, Git
-  settings, **Open linked**;
+  settings, a Git folder opened with Git sync on;
 - **Insert figure** saving "50% growth.png" as "50_ growth.png";
 - saves screenshots of each Git dialog and menu as `ui-*.png`.
 
-**`node scripts/check-git.mjs`** on local repositories (no network): clone, a moved
-workspace, Sync both ways, the background check, conflicts, renames, the 100 MB limit, a
-refusing hook, a linked subfolder, Set up Git, branch switch and unlinking.
+**`node scripts/check-git.mjs`** on local repositories (no network): clone into the projects
+folder, Sync both ways, the background check, conflicts, renames, the 100 MB limit, a
+refusing hook, a repository's subfolder as a project (edits there, the repository's other
+and ignored files never staged, commits made there pushed), line endings
+`.gitattributes` asks for, an empty repository, Set up Git, branch switch and unlinking.
 **`bash scripts/check-git-ssh.sh`** checks the SSH key search, host keys and a read-only
 account against an SSH server in a container.
 
@@ -412,8 +468,8 @@ three image files are exported, and compiles it.
 **`bash scripts/check-deb.sh`** installs the `.deb` with apt in clean Ubuntu 22.04 and 24.04
 containers and, as a normal user:
 
-- runs the HTTP check and every TeX check from `/opt/Local Overleaf Desktop` (a path with
-  spaces);
+- runs the HTTP, main-document, folder and Git checks against the installed app, and every
+  TeX check from `/opt/Local Overleaf Desktop` (a path with spaces);
 - over the installed copy: the same version is refused without consent and overwritten
   with it, an update keeps an earlier project, a downgrade is refused, nothing is
   replaced while the app runs;
@@ -441,9 +497,10 @@ node scripts/check-lifecycle.mjs SERVER_ROOT PROFILE stop-cli 1
 restores it), checks the network error, installs the deliberately left-out `tikzducks`,
 then compiles offline.
 
-**Timing** (version 0.1.1, development computer, five launches each): median HTTP
-readiness 18.2 s, idle shutdown 1.06 s; a fresh profile's first launch, with the TeX copy
-and font cache, 59 s. See [VALIDATION.md](../VALIDATION.md) for the limits of these
+**Timing.** Version 0.2.1 on the Ubuntu development computer (three launches): ready in
+4.5–4.7 s; a fresh profile's first launch 9.4 s, with its migrations. Version 0.1.1 (five
+launches each): median HTTP readiness 18.2 s, idle shutdown 1.06 s; a fresh profile's first
+launch, with the TeX copy and font cache, 59 s. See [VALIDATION.md](../VALIDATION.md) for the limits of these
 measurements.
 
 ## Notes for developers
@@ -457,14 +514,20 @@ measurements.
 - **Patched upstream lines.** `scripts/patch-upstream.mjs` runs in every fresh build and stops
   with "Patch target changed" when an upstream line it wrote was edited since. The development
   server runs fine meanwhile, so update the patch together with the line.
+- **Folder sync rules** (`FolderPlan.mjs` decides, `test/folder-link.test.mjs` covers it,
+  `check-folder.mjs` runs it live):
+  - Both sides list paths with the one rule, `mirrored`: a path one side alone skips would
+    look new on every run.
+  - The base is each path as both sides last agreed; a first link has none, so it deletes
+    nothing. Docs compare their text (decoded, LF), files the git blob id of their bytes.
+  - Nothing overwrites what it didn't read: a file's size and time are checked before a
+    write, and doc-updater's `setDoc` takes the document's version (409 when it moved on).
+  - Links (symlinks) in the folder stay out of the project.
 - **Git sync rules** (each was broken once, and a check now guards it):
-  - Sync applies the folder's changes to the project only once the project's commit is in the
-    branch; otherwise it would revert the user's edits.
-  - Project files hold the checkout's bytes (CRLF from `.gitattributes`, LFS content):
-    compare by re-hashing (`hash-object --path`), never project hash against blob id.
-  - Paths that become links or submodules leave the project.
-  - A file stored with other line endings than `.gitattributes` asks isn't an uncommitted
-    change: Sync commits it as asked (`check-git.mjs`; `check-deb.sh` runs it on Linux).
+  - Sync stages only the project's paths from `git status`, never the whole repository.
+  - A file stored with other line endings than `.gitattributes` asks isn't a problem: Sync
+    commits it as asked (`check-git.mjs`; `check-deb.sh` runs it on Linux).
+  - A folder the repository ignores (a profile under a repository) isn't in it.
 - **UI check.** It saves `.dev-profile/verification/ui-*.png` (each Git dialog, the menus,
   the sort menu): look at them after UI changes.
 - **The `.deb` build's memory.** On Docker Desktop, Linux's file cache from the build can

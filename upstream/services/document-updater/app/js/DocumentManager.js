@@ -187,7 +187,8 @@ const DocumentManager = {
     userId,
     undoing,
     external,
-    trackChanges
+    trackChanges,
+    expectedVersion
   ) {
     if (newLines == null) {
       throw new Error('No lines were provided to setDoc')
@@ -203,6 +204,12 @@ const DocumentManager = {
       alreadyLoaded,
       type,
     } = await DocumentManager.getDoc(projectId, docId)
+    if (expectedVersion != null && expectedVersion !== version) {
+      throw new Errors.ProjectStateChangedError('doc changed', {
+        expectedVersion,
+        version,
+      })
+    }
 
     logger.debug(
       { docId, projectId, oldLines, newLines },
@@ -666,7 +673,8 @@ const DocumentManager = {
     userId,
     undoing,
     external,
-    trackChanges
+    trackChanges,
+    expectedVersion
   ) {
     const UpdateManager = require('./UpdateManager')
     return await UpdateManager.promises.lockUpdatesAndDo(
@@ -678,7 +686,8 @@ const DocumentManager = {
       userId,
       undoing,
       external,
-      trackChanges
+      trackChanges,
+      expectedVersion
     )
   },
 

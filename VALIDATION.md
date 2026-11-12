@@ -1,5 +1,110 @@
 # Validation record
 
+## 0.2.1 faster start, first compile and typing to the file (2026-11-12)
+
+Measured on the Ubuntu 22.04 workstation (8 cores) with the development server and a copy
+of a 31-page paper (336 files, 146 docs, three EPS figures), before and after:
+
+| | 0.2.0 | 0.2.1 |
+|---|---|---|
+| start to ready | 5.5–6.4 s | 4.5–4.7 s |
+| opening the paper in a window, to its PDF drawn | 4.6–5.0 s | 3.7–3.9 s |
+| that first compile (a full sync) | 3.2–3.5 s | 2.3 s |
+| Ctrl+Enter after typing: answer, PDF fetched | 2.2 s, 2.3 s | 1.8 s, 1.9 s |
+| typing to the file, in the window | 3.4 s | 0.8–0.9 s |
+| Node services' memory, a minute after ready | 1.97 GB (10) | 1.82 GB (9) |
+
+- Start: the services start with Mongo and Redis, and web with them unless the list of
+  migrations changed. Ports are polled every 25 ms (was 300), the replica set every 50 ms
+  (was 500). Three launches in a row: 4.48, 4.53 and 4.74 s; the 0.2.0 order measured the
+  same way the same day: 6.45 s. Mongo now takes 2.2–2.7 s to be ready, sharing the CPU with
+  the services' startup, but web listens 1.5–1.8 s after it. A first launch on an empty
+  profile reached ready in 9.4 s, its 184 migrations run before web; the services started
+  before the replica set existed logged no errors.
+- A compile's full sync (the first compile after the project is opened again) leaves files
+  whose bytes are unchanged as they are. The paper's three EPS conversions kept their times
+  through every reopening measured, and its LaTeX run took 1.7 s instead of 2.1 s. An EPS figure
+  replaced on disk and compiled 50 ms later was converted again (19,431 bytes, the other
+  figure's conversion); restored, it was converted back (8,231 bytes). CLSI's `UrlCache`
+  unit tests: 10 pass; the new same-bytes case fails on the old code.
+- A compile waits only for changes seen in the folder: compiles through the API took
+  1.68–1.73 s with no change, 1.76–1.77 s right after typing (was 1.9–2.1 s) and
+  1.95–2.13 s right after a save on disk, 0.25–0.36 s of it bringing in the save. The
+  folder sync reads only the docs whose `rev` changed: listing the project took 16–47 ms
+  when no doc had changed (reading every doc took 105–170 ms).
+- The editor sends edits every 0.25 s (was 2 s), and the folder sync follows the editor
+  0.25 s after its last edit (was 1 s), at most 1 s while typing (was 3 s).
+- The notifications service no longer runs (its notices need other users), CLSI skips its
+  qpdf pass and copies 8 files at a time (was 1).
+- Checks: `npm test` (125 pass, 1 platform skip); `check-folder.mjs` (9; typing to file
+  425 ms, save to editor 414 ms); `check-git.mjs` (12); `check.mjs` (22);
+  `check-main-document.mjs`; `check-copernicus.mjs` (34); the Electron editor check
+  (37 steps). That check needs an Xvfb screen at least 1600 px wide: with xvfb-run's
+  default 1280 px screen its sort-menu step timed out twice, so the README and reference
+  now give the screen size.
+
+## 0.2.0 folder-backed projects, preprint template, faster start (2026-11-12)
+
+Each project is now a folder on disk: new projects go in `Documents/Local Overleaf`, and
+New project > Existing folder opens any folder in place. The editor writes to the folder,
+and saves made there by other editors or AI agents reach the open document with no popup.
+Git sync works on that folder. "Preprint (arXiv, ESSOAr)" replaces "Standard article".
+Checked on an Ubuntu 22.04 workstation with the development server, then the installer.
+
+- 126 unit tests: 125 pass, 1 platform skip. The new `test/folder-link.test.mjs` covers
+  the plan: an edit on either side, both edited (the disk wins, non-overlapping editor
+  edits kept), modify against delete, renames both ways, the first link, the empty-side
+  guard and which file types a project holds.
+- `scripts/check-folder.mjs` (new), 9 checks pass: a save on disk reached the open
+  document in 375 ms with source `local-folder` (no popup) and typing reached the file in
+  1.1 s; edits made at once were merged on both sides, overlapping parts the disk's; 40
+  keystrokes typed while another editor saved the file were all kept; renames kept the
+  doc id both ways;
+  Windows line endings were kept; a compile took a save made just before it and wrote
+  `main.pdf` and `main.log` next to `main.tex` without importing them; an emptied folder
+  never emptied the project; a deleted folder was written again when the project opened.
+- `scripts/check-git.mjs`, rewritten for the folder model, 12 checks pass: a project in a
+  subfolder of a repository, other and ignored files never staged, commits made in the
+  folder pushed, `.gitattributes` renormalization, an empty repository cloned, Set up
+  Git, unrelated histories, branch switch and stop syncing.
+- `scripts/check.mjs` (22 checks), `check-main-document.mjs` and `check-copernicus.mjs`
+  pass. The Electron editor check passes all 37 steps on Linux under Xvfb, including
+  Existing folder with a typed path.
+- The document updater's `setDoc` with an expected version answers 409 when stale and
+  200 when current or absent. Quitting right after a keystroke stopped the app in 0.8 s
+  with the keystroke in the file.
+- Real scale, on a clone of a 1.8 GB paper repository in a temporary folder: Existing
+  folder took 4.5 s and holds 336 files, 36 MB (data files stay on disk only). First
+  compile 8.2 s (sync 0.7 s, LaTeX 7.2 s), next 2.75 s, after a restart 2.9 s. Typing to
+  file 1.3–1.4 s, save to editor 0.5–0.6 s. That repository tracks the main PDF, so each
+  compile changes a tracked file that Sync then commits.
+- Start to ready: 7.1 s before, 5.5–6.1 s after (`NODE_COMPILE_CACHE` in the profile;
+  migrations skipped while the list of migration files is unchanged, 0.43 s to 0.05 s).
+  CLSI keeps compile folders 30 days instead of 2.5, so the first compile after a
+  restart reuses them.
+- Windows paths (Electron's `documents` folder, reserved names, the native folder
+  dialog, `tar.exe` in the UI check) were reviewed, not run.
+- Frontend ESLint passes on the changed files; `tsc --noEmit` reports the 14 known
+  upstream errors and none in changed files.
+- Installer: `bash scripts/check-deb.sh` with the 0.1.9 installer as the upgrade baseline
+  passed in clean Ubuntu 22.04 and 24.04 containers. The 0.1.9 project and its main
+  document survived the upgrade. As the app's user, `check.mjs` (22 checks),
+  `check-main-document.mjs`, `check-folder.mjs` (save to editor 406 and 421 ms, typing to
+  file 1.2 and 1.4 s) and `check-git.mjs` (12 checks) passed; every TeX fixture compiled;
+  the same-version, update, downgrade and running-app guards held; the window opened on
+  the project list (`dist/deb-window-ubuntu-22-04.png`, `dist/deb-window-ubuntu-24-04.png`,
+  not committed). The checks now run as the app's user because Existing folder reads and
+  writes the folders they make.
+- The same check with 0.1.8 as the baseline (the version installed on the workstation)
+  first failed the keystroke step: 26 of 40 keystrokes were kept. Typing was slower in
+  that container, so the app had written some keystrokes to the file before the check's
+  save, and the check saved the copy it had read before typing. That older copy changed
+  line 1 back, so on line 1 it won, as the clash rule says. Reproduced on the development
+  server with keystrokes 300 ms apart: 29 of 40 kept with the older copy, 40 of 40 when
+  the save is of the file as it is. The check now saves the file as it is, the docs state
+  the per-line rule, and the final installer, built from the uncommitted working tree,
+  passed the whole check on Ubuntu 22.04 with the 0.1.8 upgrade.
+
 ## 0.1.8 review of recent changes — 14 October 2026
 
 Reviewed the changes after 5394400, including inline bibliography export, journal

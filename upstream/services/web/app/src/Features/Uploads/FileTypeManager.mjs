@@ -80,15 +80,22 @@ async function getType(name, fsPath, existingFileType) {
     return { binary: true }
   }
 
-  const bytes = await fs.readFile(fsPath)
+  const decoded = decodeText(await fs.readFile(fsPath))
+  return decoded
+    ? { binary: false, encoding: decoded.encoding }
+    : { binary: true }
+}
+
+/**
+ * Desktop: a text file's bytes as getType reads them, { encoding, text }, or null when they make a
+ * binary file (the folder sync reads each file once).
+ * @param {Buffer} bytes
+ */
+function decodeText(bytes) {
+  if (bytes.length > MAX_TEXT_FILE_SIZE) return null
   const encoding = _detectEncoding(bytes)
   const text = bytes.toString(encoding)
-
-  if (isEditable(text)) {
-    return { binary: false, encoding }
-  } else {
-    return { binary: true }
-  }
+  return isEditable(text) ? { encoding, text } : null
 }
 
 /**
@@ -128,7 +135,9 @@ function _detectEncoding(bytes) {
 export default {
   shouldIgnore,
   isEditable,
-  detectEncoding: _detectEncoding, // desktop: Git sync decodes files as the import does
+  isTextFilename: _isTextFilename, // desktop: the folder sync (FolderLink)
+  decodeText,
+  MAX_TEXT_FILE_SIZE,
   getType: callbackify(getType),
   isDirectory: callbackify(isDirectory),
   promises: {

@@ -204,7 +204,8 @@ async function importFile(fsPath, projectPath) {
   }
 }
 
-async function importDir(dirPath) {
+// desktop: `keep(path)` picks the files of a folder a project holds (FolderLink.mirrored)
+async function importDir(dirPath, keep = () => true) {
   const stat = await fs.promises.lstat(dirPath)
   if (!stat.isDirectory()) {
     throw new OError("can't import dir: not a directory", { dirPath })
@@ -212,6 +213,7 @@ async function importDir(dirPath) {
   const entries = []
   for await (const filePath of _walkDir(dirPath)) {
     const projectPath = Path.posix.join('/', Path.relative(dirPath, filePath).split(Path.sep).join('/'))
+    if (!keep(projectPath.slice(1))) continue
     const importInfo = await importFile(filePath, projectPath)
     entries.push(importInfo)
   }

@@ -2,7 +2,8 @@
 
 Overleaf Community Edition 6.3.0 as a desktop app for **Windows** and **Ubuntu**: the full
 Overleaf editor on your own computer, with its own TeX, no account and no internet needed.
-It adds Git sync, folder imports and tools for AGU and EGU/Copernicus journals.
+Every project is a folder on disk that the editor and other programs (another editor, an AI
+agent) both edit. It adds Git sync and tools for AGU and EGU/Copernicus journals.
 
 This is an independent adaptation, not an official Overleaf release.
 
@@ -33,7 +34,7 @@ Remaining conversion limits and manual workarounds: [REMAINING-LIMITATIONS.md](R
 ### Ubuntu 22.04 and newer (x64)
 
 ```bash
-sudo apt install ./local-overleaf-desktop_0.1.9_amd64.deb
+sudo apt install ./local-overleaf-desktop_0.2.1_amd64.deb
 ```
 
 Then open **Local Overleaf Desktop** from the applications menu, or run
@@ -50,8 +51,16 @@ Then open **Local Overleaf Desktop** from the applications menu, or run
 
 **Projects and files**
 
-- **New project > Existing folder** imports a copy of a folder (without `.git` and build
-  files).
+- **Every project is a folder on disk**, as in a desktop LaTeX editor. A new project gets
+  one in `Documents/Local Overleaf`; **New project > Existing folder** makes any folder a
+  project. What you type reaches the file within about a second, and what another editor or
+  an AI agent saves there appears in the open editor, with no popup. When both change a file
+  at once, the save on disk wins on the lines it changed and the lines next to them; your
+  typing on other lines is kept.
+- The project holds the files LaTeX uses (text files, images, fonts, data tables); other
+  files (data, archives, build files, dot folders) stay in the folder only. Each compile
+  writes `<main>.pdf` and `<main>.log` next to the main document. Deleting a project keeps
+  its folder.
 - The main document is guessed: the file that reads as the whole paper. Change it with
   right-click > **Set as main document**. It is shown semi-bold with a home icon.
   Supplementary material is only preferred when explicitly selected or when no manuscript
@@ -72,10 +81,13 @@ Then open **Local Overleaf Desktop** from the applications menu, or run
 
 **Git**
 
-- **New project > Git repository** clones a repository (HTTPS or SSH, any host).
-- **Existing folder** on a folder inside a Git repository offers **Open linked**: the
-  project stays linked to that folder.
-- **Tools > Set up Git** gives any other project a repository, with an optional remote.
+- Git works in the project's folder. A project whose folder is in a Git repository syncs
+  with it; Sync stages only the project's files (new ones too, unless `.gitignore` lists
+  them), never the repository's others.
+- **New project > Git repository** clones a repository (HTTPS or SSH, any host) into
+  `Documents/Local Overleaf` and opens it.
+- **Tools > Set up Git** makes any other project's folder a repository, with an optional
+  remote.
 - **Sync** (top bar, or **Tools > Sync with Git**) commits your edits, merges new commits
   and pushes. Clashing edits stop it with **Keep my version** / **Use the remote version**.
 - While the project is open, the app checks for new commits every 2 minutes. When there
@@ -85,22 +97,25 @@ Then open **Local Overleaf Desktop** from the applications menu, or run
 
 **Journal templates**
 
-- **Tools > Change template** converts a paper between a standard article, AGU journals, and EGU/Copernicus (GMD or ACP),
-  and back, into a new file next to the original.
+- **Tools > Change template** converts a paper between a preprint for arXiv or ESSOAr
+  (`<name>_arxiv.tex`: plain `article`, `\pdfoutput=1`, 2.5 cm margins), AGU journals and
+  EGU/Copernicus (GMD or ACP), and back, into a new file next to the original.
 - **Tools > Export with inline bibliography** writes `main_submit.tex`: the paper with the
   last compile's bibliography written in, for submission as one `.tex` (as AGU accepts).
 - **Tools > Publication units (AGU)** estimates the paper's publication units.
 
 **Desktop**
 
-- **File > Show project folder** and **File > Back to your projects**.
+- **File > Show project folder** opens the project's folder; **File > Back to your
+  projects**.
 - Closing the window asks first, then saves everything before the services stop.
 
 ## Where your data is
 
 | | Windows | Ubuntu |
 |---|---|---|
-| Projects, history, settings, logs | `%LOCALAPPDATA%\LocalOverleafDesktop` | `~/.local/share/LocalOverleafDesktop` |
+| Project folders (new projects) | `Documents\Local Overleaf` | `~/Documents/Local Overleaf` |
+| History, settings, logs | `%LOCALAPPDATA%\LocalOverleafDesktop` | `~/.local/share/LocalOverleafDesktop` |
 | The app | per-user install | `/opt/Local Overleaf Desktop` |
 | Uninstalling | keeps your data | `sudo apt remove local-overleaf-desktop` keeps your data |
 
@@ -199,8 +214,9 @@ The checks use `http://localhost:8784`; when the server reports another port, se
 | `npm test` | unit tests: paths, template converter, PU estimator, Git runner, installer guards |
 | `node scripts/check-copernicus.mjs` | GMD/ACP conversions, offline compilation, support files and History/revert |
 | `npm run check` | through HTTP: imports, compiling, PDF, ZIP, history, SyncTeX, AGU switch, file rules |
-| `npx electron scripts/check-editor-ui.mjs` | the editor with real mouse and keyboard; saves screenshots |
-| `node scripts/check-git.mjs` | Git sync, on local repositories |
+| `node scripts/check-folder.mjs` | the project's folder: edits both ways, merges, renames, compile output |
+| `npx electron scripts/check-editor-ui.mjs` | the editor with real mouse and keyboard; saves screenshots (Ubuntu: under `xvfb-run -a -s "-screen 0 1700x1200x24"`, as the window is 1600 px wide) |
+| `node scripts/check-git.mjs` | Git sync in the project's folder, on local repositories |
 | `bash scripts/check-git-ssh.sh` | SSH keys against a real SSH server (Docker) |
 | `node scripts/check-tex.mjs` | TeX engines and packages, with downloads turned off |
 | `node scripts/check-example.mjs` | the example project with images |

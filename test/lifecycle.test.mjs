@@ -20,7 +20,7 @@ test('IPC waits for the matching acknowledgement and rejects lost services',asyn
   assert.equal(child.listenerCount('message'),0)
 })
 
-test('saving waits for clients and compilation cancellation, then documents before history',async()=>{
+test('saving waits for clients and compilation cancellation, then folders, documents, history',async()=>{
   const calls=[];let savedClient,cancelledCompile
   const saving=prepareShutdown(async(name,action)=>{
     calls.push(`${name}:${action}`)
@@ -31,7 +31,7 @@ test('saving waits for clients and compilation cancellation, then documents befo
   assert.equal(calls.length,3)
   savedClient();await new Promise(resolve=>setImmediate(resolve));assert.equal(calls.length,3)
   cancelledCompile();await saving
-  assert.deepEqual(calls.slice(3),['document-updater:flush','project-history:flush'])
+  assert.deepEqual(calls.slice(3),['web:flush','document-updater:flush','project-history:flush'])
 })
 
 test('failed client acknowledgement or flush resumes the workspace without committing',async()=>{

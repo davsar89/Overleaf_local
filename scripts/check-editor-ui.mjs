@@ -9,13 +9,13 @@
 //   document (marked in the file tree) and is what Recompile compiles even with
 //   main.tex open; right-click > Set as main document moves the mark back;
 //   Publication units estimates PU; the window title names no online editor;
-// - New project > Existing folder imports a folder without .git and build files;
+// - New project > Existing folder opens a folder as a project of its LaTeX files (not .git, build files);
 // - the file tree starts in Auto order (main document first) and its sort menu switches to Name;
 // - Set up Git with a remote of its own history: Merge both histories, then Keep my version;
 // - Git: New project > Git repository clones and opens; Tools > Sync with Git shows the edit and
 //   Enter pushes it; Git settings tests the remote; a collaborator's commits make Sync with Git ask
 //   on opening and before the next edit; File > Back to your projects leaves the editor;
-//   Existing folder on a Git folder opens it linked (screenshots of each: verification/ui-*.png);
+//   Existing folder on a Git folder opens it with Git sync on (screenshots of each: verification/ui-*.png);
 // - Insert figure > Upload from computer saves 50% growth.png as 50_ growth.png.
 // Start the dev server first (node scripts/start.mjs --dev), then run:
 //   npx electron scripts/check-editor-ui.mjs
@@ -47,18 +47,22 @@ const texSelectionFormatted=tex.replace('    \\item Nested two','        \\item 
 const lineOf=text=>tex.split('\n').findIndex(line=>line.includes(text))+1
 const fixture=path.join(root,'upstream/services/web/cypress/fixtures/build/output.pdf') // 3 pages
 let pageWidthPt
-// Returns the project zip; the page width comes from pdfinfo, not from our code.
+// A zip of `files` in `dir`: Windows' bsdtar writes zips (a GNU tar earlier on PATH would not); Linux: Python's.
+function zip(dir,files){
+  const [command,...args]=process.platform==='win32'?[path.join(process.env.SystemRoot,'System32/tar.exe'),'-a','-cf']:['python3','-m','zipfile','-c']
+  const zipped=spawnSync(command,[...args,'project.zip',...files],{cwd:dir,windowsHide:true,encoding:'utf8'})
+  assert.equal(zipped.status,0,zipped.stderr)
+  return fs.readFileSync(path.join(dir,'project.zip'))
+}
+// Returns the project zip; the page width comes from pdfinfo (MiKTeX's on Windows), not from our code.
 function prepareProject(){
-  const pdfinfo=spawnSync(path.join(root,'runtime/tex/texmfs/install/miktex/bin/x64/pdfinfo.exe'),[fixture],{windowsHide:true,encoding:'utf8'})
+  const pdfinfo=spawnSync(process.platform==='win32'?path.join(root,'runtime/tex/texmfs/install/miktex/bin/x64/pdfinfo.exe'):'pdfinfo',[fixture],{windowsHide:true,encoding:'utf8'})
   assert.equal(pdfinfo.status,0,pdfinfo.stderr)
   assert.match(pdfinfo.stdout,/^Pages:\s+3$/m)
   pageWidthPt=Number(pdfinfo.stdout.match(/^Page size:\s+([\d.]+) x/m)[1])
   const dir=fs.mkdtempSync(path.join(output,'editor-ui-'))
   fs.writeFileSync(path.join(dir,'main.tex'),tex);fs.copyFileSync(fixture,path.join(dir,'pages.pdf'))
-  // Windows' bsdtar writes zips; a GNU tar earlier on PATH would not.
-  const zipped=spawnSync(path.join(process.env.SystemRoot,'System32/tar.exe'),['-a','-cf','project.zip','main.tex','pages.pdf'],{cwd:dir,windowsHide:true,encoding:'utf8'})
-  assert.equal(zipped.status,0,zipped.stderr)
-  return fs.readFileSync(path.join(dir,'project.zip'))
+  return zip(dir,['main.tex','pages.pdf'])
 }
 
 let win
@@ -251,7 +255,7 @@ async function checkTools(){
   pass('the file tree marks main.tex as the main document: semi-bold, with a home icon')
 
   await openTool('Change template')
-  await until('the template dialog',`document.querySelector('#journal-template-modal')?.innerText.includes('main.tex · Standard article')`,15000)
+  await until('the template dialog',`document.querySelector('#journal-template-modal')?.innerText.includes('main.tex · Preprint (arXiv, ESSOAr)')`,15000)
   await choose('#journal-template-journal','Geophysical Research Letters')
   await until('where the switch writes',`document.querySelector('#journal-template-modal').innerText.includes('Writes main_agu.tex next to main.tex and makes it the main document')`,5000)
   await clickText('#journal-template-modal button','Switch template')
@@ -294,7 +298,7 @@ async function checkTools(){
 
   // a switch now updates the main_agu.tex it wrote, after a History label
   await openTool('Change template')
-  await until('the template dialog',`document.querySelector('#journal-template-modal')?.innerText.includes('main.tex · Standard article')`,15000)
+  await until('the template dialog',`document.querySelector('#journal-template-modal')?.innerText.includes('main.tex · Preprint (arXiv, ESSOAr)')`,15000)
   await choose('#journal-template-journal','Geophysical Research Letters')
   await until('the update notice',`document.querySelector('#journal-template-modal').innerText.includes('Updates main_agu.tex, written by an earlier switch')`,5000)
   pass('with main_agu.tex already there, the dialog says the switch updates it, revertibly')
@@ -327,9 +331,9 @@ async function checkTools(){
     pass(`EGU / Copernicus > ${journal.toUpperCase()}: switch, file tree, main document, compile and reopening`)
   }
   await openTool('Change template')
-  await clickText('#journal-template-modal label','Standard article')
+  await clickText('#journal-template-modal label','Preprint (arXiv, ESSOAr)')
   await clickText('#journal-template-modal button','Switch template')
-  await rootDocIs('main_article.tex')
+  await rootDocIs('main_arxiv.tex')
   await clickText('#journal-template-modal button','Close')
   await openTool('Change template')
   await clickText('#journal-template-modal label','EGU / Copernicus')
@@ -354,17 +358,23 @@ async function setFiles(selector,files){
 }
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
-// New project → Existing folder: a copy of a folder becomes a project, without .git and build files.
+// The Existing folder dialog, given `folder` typed into its path field, opens it.
+async function openFolderDialog(folder,name){
+  await clickText('button','New project')
+  await clickText('.dropdown-item','Existing folder')
+  await until('the folder dialog',`!!document.querySelector('#upload-folder-modal input')`,10000)
+  await js(`document.querySelector('#upload-folder-modal input').focus()`);win.webContents.insertText(folder)
+  await shot(name,'#upload-folder-modal .modal-content')
+  await clickText('#upload-folder-modal button','Open folder')
+}
+
+// New project → Existing folder: the folder becomes a project of its LaTeX files (not .git, build files).
 async function checkOpenFolder(){
   const folder=path.join(fs.mkdtempSync(path.join(output,'open-folder-')),'Open folder check')
   const files={'main.tex':'\\documentclass{article}\n\\begin{document}\n\\input{sec/a}\n\\end{document}\n','sec/a.tex':'From a folder.\n','main.aux':'\\relax\n','.git/config':'[core]\n'}
   for(const [name,text] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(folder,name)),{recursive:true});fs.writeFileSync(path.join(folder,name),text)}
-  await clickText('button','New project')
-  await clickText('.dropdown-item','Existing folder')
-  await until('the folder dialog',`!!document.querySelector('#upload-folder-modal input[type=file]')`,10000)
-  pass('New project → Existing folder opens the folder dialog')
-  await setFiles('#upload-folder-modal input[type=file]',[folder])
-  // the dialog uploads, then the page moves to the new project
+  await openFolderDialog(folder,'open-folder')
+  // the dialog opens the folder, then the page moves to the new project
   let project
   for(const deadline=Date.now()+120000;!project&&Date.now()<deadline;await sleep(250)){
     try{project=await js(`location.pathname.match(/^\\/project\\/([0-9a-f]{24})$/)?.[1]`)}catch{} // navigating
@@ -372,7 +382,7 @@ async function checkOpenFolder(){
   assert(project,'the imported project opened')
   const paths=await js(`fetch('/project/${project}/entities').then(r=>r.json()).then(b=>b.entities.map(e=>e.path).sort())`)
   assert.deepEqual(paths,['/main.tex','/sec/a.tex'])
-  pass('the folder became a project, without .git and build files')
+  pass('New project → Existing folder: the folder became a project, without .git and build files')
 }
 
 // File tree order (in the folder project): Auto, the default, puts the main document first, then sec/
@@ -521,15 +531,11 @@ async function checkGit(){
 
   const folder=path.join(dir,'Linked thesis')
   fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'main.tex'),main);git(folder,'init','-q');git(folder,'add','-A');git(folder,'commit','-qm','Start')
-  await clickText('button','New project');await clickText('.dropdown-item','Existing folder')
-  await until('the folder dialog',`!!document.querySelector('#upload-folder-modal input[type=file]')`,10000)
-  await setFiles('#upload-folder-modal input[type=file]',[folder])
-  await until('the Git panel',`!!document.querySelector('#upload-folder-modal .git-card')`,15000);await shot('git-folder','#upload-folder-modal .modal-content')
-  await clickText('#upload-folder-modal button','Open linked',15000)
+  await openFolderDialog(folder,'git-folder')
   const linked=await projectId()
   const info=await js(`fetch('/project/${linked}/git').then(r=>r.json())`)
   assert.equal(info.linked,true);assert.equal(path.resolve(info.folder),path.resolve(folder))
-  pass('New project → Existing folder on a Git folder offers Open linked, and the project syncs with that folder')
+  pass('New project → Existing folder on a Git folder opens it with Git sync on, in that folder')
 }
 
 // Insert figure → Upload from computer: "50% growth.png" is saved and inserted as "50_ growth.png",
@@ -572,10 +578,9 @@ async function checkInlineExport(){
   fs.writeFileSync(path.join(dir,'main.tex'),source)
   fs.copyFileSync(path.join(root,'test/fixtures/references.bib'),path.join(dir,'references.bib'))
   for(const name of ['agujournal2019.cls','trackchanges.sty'])fs.copyFileSync(path.join(root,'upstream/services/web/app/templates/journal-templates/agu',name),path.join(dir,name))
-  const zip=spawnSync(path.join(process.env.SystemRoot,'System32/tar.exe'),['-a','-cf','project.zip','main.tex','references.bib','agujournal2019.cls','trackchanges.sty'],{cwd:dir,windowsHide:true,encoding:'utf8'})
-  assert.equal(zip.status,0,zip.stderr)
+  const zipped=zip(dir,['main.tex','references.bib','agujournal2019.cls','trackchanges.sty'])
   const created=await js(`(async()=>{
-    const bytes=Uint8Array.from(atob(${JSON.stringify(fs.readFileSync(path.join(dir,'project.zip')).toString('base64'))}),c=>c.charCodeAt(0))
+    const bytes=Uint8Array.from(atob(${JSON.stringify(zipped.toString('base64'))}),c=>c.charCodeAt(0))
     const form=new FormData();form.set('name','Inline export UI.zip');form.set('qqfile',new Blob([bytes]),'Inline export UI.zip')
     return (await fetch('/project/new/upload',{method:'POST',headers:{'x-csrf-token':document.querySelector('meta[name="ol-csrfToken"]').content},body:form})).json()
   })()`)

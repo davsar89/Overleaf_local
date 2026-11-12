@@ -60,7 +60,11 @@ test('changing the AGU journal edits only the journal line, plus the fix block o
   assert.match(fix,/\\vcenter@text[^]*\\def\\hyper@nopatch@bib\{\}/)
   assert.equal(text.replace(fix,''),agu.replace('\\journalname{Enter journal name here}','\\journalname{JGR: Space Physics}'))
   assert.deepEqual(convertDocument(text,{template:'agu',journal:'JGR: Space Physics'}),{text,changes:[],warnings:[]})
-  assert.deepEqual(convertDocument(blank,{template:'article'}),{text:blank,changes:[],warnings:[]})
+  // an article becomes a preprint: only the layout lines it lacks are added, once
+  const preprint=convertDocument(blank,{template:'article'})
+  assert.deepEqual(preprint.changes,['Added \\pdfoutput=1 (arXiv compiles with pdfLaTeX)','Added \\usepackage[margin=2.5cm]{geometry}'])
+  assert.equal(preprint.text,blank.replace('\\documentclass{article}\n','\\pdfoutput=1\n\\documentclass{article}\n\\usepackage[margin=2.5cm]{geometry}\n'))
+  assert.deepEqual(convertDocument(preprint.text,{template:'article'}),{text:preprint.text,changes:[],warnings:[]})
 })
 
 test('article -> AGU -> article keeps the body and the title block', () => {
@@ -276,8 +280,8 @@ Text.
 })
 
 test('a switch writes next to the document, named for the template', () => {
-  for(const [path,template,expected] of [['main.tex','agu','main_agu.tex'],['main_agu.tex','agu','main_agu.tex'],['main_agu.tex','article','main_article.tex'],
-    ['main_AGU.tex','article','main_article.tex'],['paper/My Paper.v2.TEX','agu','paper/My Paper.v2_agu.TEX'],['main_article.ltx','agu','main_agu.ltx'],['dir.v1/main','agu','dir.v1/main_agu']])
+  for(const [path,template,expected] of [['main.tex','agu','main_agu.tex'],['main_agu.tex','agu','main_agu.tex'],['main_agu.tex','article','main_arxiv.tex'],
+    ['main_AGU.tex','article','main_arxiv.tex'],['main_arxiv.tex','agu','main_agu.tex'],['main_article.tex','article','main_arxiv.tex'],['paper/My Paper.v2.TEX','agu','paper/My Paper.v2_agu.TEX'],['main_article.ltx','agu','main_agu.ltx'],['dir.v1/main','agu','dir.v1/main_agu']])
     assert.equal(templateFileName(path,template),expected,path)
 })
 

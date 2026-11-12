@@ -36,6 +36,7 @@ export async function prepareShutdown(call){
     const results=await Promise.allSettled(producers.map(name=>call(name,'prepare')))
     const failure=results.find(r=>r.status==='rejected')
     if(failure)throw failure.reason
+    await call('web','flush') // the last edits reach the projects' folders
     await call('document-updater','flush')
     await call('project-history','flush')
   }catch(error){

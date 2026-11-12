@@ -1,7 +1,8 @@
-// Desktop: the Git sync routes (GitSyncManager) and File ▸ Show project folder. Slow operations
-// (clone, open linked, sync, switch branch, test connection) run as jobs: the POST answers
-// { jobId } at once and GET /git/job/:id gives the phase, then the result or the error; one job
-// per project (or per user for a new project) at a time.
+// Desktop: the Git sync routes (GitSyncManager), New project ▸ Open folder and File ▸ Show
+// project folder (FolderLink). Slow operations (open folder, clone, sync, switch branch, test
+// connection) run as jobs: the POST answers { jobId } at once and GET /git/job/:id gives the
+// phase, then the result or the error; one job per project (or per user for a new project) at a
+// time.
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import Path from 'node:path'
@@ -12,6 +13,9 @@ import SessionManager from '../Authentication/SessionManager.mjs'
 import { InvalidZipFileError } from '../Uploads/ArchiveErrors.mjs'
 import { GitError, publicKeys } from './GitRunner.mjs'
 import * as GitSyncManager from './GitSyncManager.mjs'
+import FolderLinkManager, {
+  FolderError,
+} from '../FolderLink/FolderLinkManager.mjs'
 
 const jobs = new Map()
 // background checks in flight, per project: they fetch, so a job of the project waits for its check
@@ -26,6 +30,8 @@ function describe(error) {
       committed: error.committed,
     }
   }
+  if (error instanceof FolderError)
+    return { key: error.key, detail: error.detail }
   if (error instanceof InvalidZipFileError)
     return { key: error.message, detail: '' }
   logger.warn({ err: error }, 'git sync failed')
@@ -117,15 +123,11 @@ function clone(req, res) {
 }
 
 const folderSchema = z.object({ body: z.object({ path: folder }) })
-async function folderInfo(req, res) {
-  const { body } = parseReq(req, folderSchema)
-  res.json({ info: await GitSyncManager.folderInfo(body.path) })
-}
-function openLinked(req, res) {
+function openFolder(req, res) {
   const { body } = parseReq(req, folderSchema)
   const userId = SessionManager.getLoggedInUserId(req.session)
   startJob(req, res, `new:${userId}`, () =>
-    GitSyncManager.openLinked(userId, body.path)
+    FolderLinkManager.open(userId, body.path.trim())
   )
 }
 
@@ -145,15 +147,7 @@ async function getInfo(req, res) {
 const actionSchema = z.object({
   params: z.object({
     Project_id: z.string(),
-    action: z.enum([
-      'sync',
-      'follow',
-      'switch',
-      'test',
-      'setup',
-      'remote',
-      'unlink',
-    ]),
+    action: z.enum(['sync', 'switch', 'test', 'setup', 'remote', 'unlink']),
   }),
   body: z.object({
     message: z.string().max(10000).optional(),
@@ -172,10 +166,6 @@ async function action(req, res) {
     case 'sync':
       return startJob(req, res, projectId, (job, userId) =>
         GitSyncManager.sync(projectId, userId, body, phase(job))
-      )
-    case 'follow':
-      return startJob(req, res, projectId, (job, userId) =>
-        GitSyncManager.followBranch(projectId, userId)
       )
     case 'switch':
       return startJob(req, res, projectId, (job, userId) =>
@@ -213,29 +203,23 @@ async function action(req, res) {
 // The server runs on the user's computer: it opens the folder in the file manager itself, so a
 // page can only ever open this project's folder.
 async function showFolder(req, res) {
-  const userId = SessionManager.getLoggedInUserId(req.session)
-  const found = await GitSyncManager.projectFolder(
-    req.params.Project_id,
-    userId
-  )
-  if (!found)
-    return res.status(404).json({ key: 'project_folder_not_compiled' })
+  const path = await FolderLinkManager.folderOf(req.params.Project_id)
+  if (!path) return res.status(404).json({ key: 'project_folder_missing' })
   const opener =
     process.platform === 'win32'
       ? Path.join(process.env.SystemRoot ?? 'C:\\Windows', 'explorer.exe')
       : 'xdg-open'
-  spawn(opener, [found.path], { detached: true, stdio: 'ignore' })
+  spawn(opener, [path], { detached: true, stdio: 'ignore' })
     .on('error', err =>
       logger.warn({ err }, 'could not open the project folder')
     )
     .unref()
-  res.json(found)
+  res.json({ path })
 }
 
 export default {
   clone,
-  folderInfo: expressify(folderInfo),
-  openLinked,
+  openFolder,
   getJob,
   getInfo: expressify(getInfo),
   incoming: expressify(incoming),

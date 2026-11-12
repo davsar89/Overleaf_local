@@ -56,6 +56,7 @@ import UserSettingsHelper from './UserSettingsHelper.mjs'
 import AiFeatureUsageRateLimiter from '../../infrastructure/rate-limiters/AiFeatureUsageRateLimiter.mjs'
 import WorkbenchRateLimiter from '../../infrastructure/rate-limiters/WorkbenchRateLimiter.mjs'
 import PermissionsManager from '../Authorization/PermissionsManager.mjs'
+import FolderLinkManager from '../FolderLink/FolderLinkManager.mjs'
 import { FileTooLargeError } from '../Errors/Errors.js'
 
 const { checkUserPermissions } = PermissionsManager.promises
@@ -591,6 +592,10 @@ const _ProjectController = {
     }
 
     const projectId = params.Project_id
+    // desktop: the project's folder is watched and brought level (a new one if it has none)
+    FolderLinkManager.ensure(projectId).catch(err =>
+      logger.warn({ err, projectId }, 'project folder not synced')
+    )
 
     // should not be used in place of split tests query param overrides (?my-split-test-name=my-variant)
     function shouldDisplayFeature(name, variantFlag) {

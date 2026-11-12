@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Installs the .deb with apt in clean Ubuntu containers (22.04 and 24.04 by default) and
 # checks the installed app as a normal user: the services start from /opt, the HTTP check
-# passes (compile, SyncTeX, history, latexindent, template switch), Git sync works with the
-# system git, and every TeX check passes from the install path with its spaces. Then, over
+# passes (compile, SyncTeX, history, latexindent, template switch), a project's folder and the
+# editor follow each other, Git sync works with the system git, and every TeX check passes from
+# the install path with its spaces. Then, over
 # the installed copy: the same
 # version is refused unless confirmed, an update installs and keeps the projects, a
 # downgrade is refused, and nothing is replaced while the app runs. Last, the Electron
@@ -51,11 +52,13 @@ if [ -f /tmp/baseline.deb ]; then
   user "$node" "$server/scripts/stop.mjs" | tail -1
 fi
 start
-# As root, like the TeX check below: it saves receipts next to the scripts, inside /opt.
-result=$("$node" "$server/scripts/check.mjs" | tail -1); echo "$result"
+# As the app's user, who reads and writes the folders these checks open (in that user's private
+# temp folders). check.mjs saves receipts next to the scripts, inside /opt.
+mkdir -p "$server/.dev-profile/verification" && chown -R tester "$server/.dev-profile"
+result=$(user "$node" "$server/scripts/check.mjs" | tail -1); echo "$result"
 project=$(echo "$result" | sed 's/.*"projectId":"\([0-9a-f]*\)".*/\1/')
-"$node" "$server/scripts/check-main-document.mjs"
-# As the app's user: its repositories are in that user's private temp folders.
+user "$node" "$server/scripts/check-main-document.mjs"
+user "$node" "$server/scripts/check-folder.mjs" | sed 's/^/  /'
 user "$node" "$server/scripts/check-git.mjs" | sed 's/^/  /'
 user "$node" "$server/scripts/stop.mjs" | tail -1
 # As root: the TeX check writes its documents next to the scripts, inside /opt.

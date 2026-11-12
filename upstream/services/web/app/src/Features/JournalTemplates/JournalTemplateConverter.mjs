@@ -54,7 +54,8 @@ const COPERNICUS_FILES = [
   'pdfscreencop.sty',
 ]
 export const TEMPLATES = {
-  article: { name: 'Standard article', files: [] },
+  // the standard article class, laid out as arXiv and ESSOAr take a preprint (preprintLayout)
+  article: { name: 'Preprint (arXiv, ESSOAr)', files: [] },
   gmd: {
     name: 'Geoscientific Model Development (GMD)',
     directory: 'copernicus',
@@ -163,13 +164,14 @@ export function matchJournal(name) {
 
 /**
  * Where a switch to `template` writes: next to the document, named for the
- * template, so main.tex -> main_agu.tex -> main_article.tex.
+ * template, so main.tex -> main_agu.tex -> main_arxiv.tex (the preprint).
  * @param {string} path
  * @param {'agu'|'article'|'gmd'|'acp'} template
  */
 export function templateFileName(path, template) {
-  const m = /^(.*?)(?:_(?:agu|article|gmd|acp))?(\.[^./]*)?$/i.exec(path)
-  return `${m?.[1] ?? path}_${template}${m?.[2] ?? ''}`
+  const m = /^(.*?)(?:_(?:agu|article|arxiv|gmd|acp))?(\.[^./]*)?$/i.exec(path)
+  const suffix = template === 'article' ? 'arxiv' : template
+  return `${m?.[1] ?? path}_${suffix}${m?.[2] ?? ''}`
 }
 
 /**
@@ -230,6 +232,11 @@ export function detectTemplate(text) {
  */
 export function convertDocument(text, { template, journal }) {
   const result = convert(text, { template, journal })
+  if (template === 'article') {
+    const layout = preprintLayout(result.text)
+    result.text = layout.text
+    result.changes.push(...layout.changes)
+  }
   if (template === 'agu')
     result.warnings = result.warnings.filter(
       w => !w.includes('plainnat is used')
@@ -293,6 +300,30 @@ export function inlineBibliography(text, bbl) {
   ).reverse())
     text = disable(text, style.start, style.end, note)
   return text
+}
+
+/**
+ * A preprint as arXiv and ESSOAr take it: arXiv runs pdfLaTeX when \pdfoutput=1 is in the first
+ * lines, and an article without a page layout gets 2.5 cm margins (a journal switch comments
+ * geometry out as kept for this version and brings it back). Only what is missing is added.
+ * @param {string} text
+ */
+function preprintLayout(text) {
+  const changes = []
+  if (!/^\s*\\pdfoutput\s*=\s*1/m.test(text.split('\n', 5).join('\n'))) {
+    text = `\\pdfoutput=1\n${text}`
+    changes.push('Added \\pdfoutput=1 (arXiv compiles with pdfLaTeX)')
+  }
+  const code = codeView(text)
+  if (!loadedPackages(code).has('geometry')) {
+    const preamble = code.slice(0, beginDocument(code))
+    const at =
+      findCommands(preamble, 'usepackage|RequirePackage')[0]?.start ??
+      beginDocument(code)
+    text = insertLinesBefore(text, at, ['\\usepackage[margin=2.5cm]{geometry}'])
+    changes.push('Added \\usepackage[margin=2.5cm]{geometry}')
+  }
+  return { text, changes }
 }
 
 function convert(text, { template, journal }) {
@@ -1999,7 +2030,7 @@ function aguToArticle(text, current, journalBridge = false) {
     ? text.replace(TITLE_BLOCK, () => block.join('\n'))
     : cut(text, marker, marker + TITLE_BLOCK.length)
   text = swapClass(text, {
-    line: '\\documentclass{article}',
+    line: '\\documentclass[11pt,a4paper]{article}',
     version: 'article',
     from: 'AGU',
   })
@@ -3010,7 +3041,7 @@ function copernicusToArticle(text, journalBridge = false) {
   ).reverse())
     text = disable(text, c.start, c.end, keptNote('Copernicus'))
   text = swapClass(text, {
-    line: '\\documentclass{article}',
+    line: '\\documentclass[11pt,a4paper]{article}',
     version: 'article',
     from: 'Copernicus',
   })

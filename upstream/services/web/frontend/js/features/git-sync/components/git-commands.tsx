@@ -111,17 +111,11 @@ export function GitCommands() {
 
   const showFolder = useCallback(async () => {
     try {
-      const found = await postJSON(`/project/${projectId}/show-folder`)
-      if (found.kind === 'compile') {
-        showGenericMessageModal(
-          t('show_project_folder'),
-          t('project_folder_is_compile_folder', { path: found.path })
-        )
-      }
+      await postJSON(`/project/${projectId}/show-folder`)
     } catch {
       showGenericMessageModal(
         t('show_project_folder'),
-        t('project_folder_not_compiled')
+        t('project_folder_missing')
       )
     }
   }, [projectId, showGenericMessageModal, t])

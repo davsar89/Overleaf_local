@@ -41,7 +41,7 @@ function visit(locator){
   visit(Array.isArray(reference)?{name:reference[0],reference:reference[1]}:{name,reference})
  }
 }
-for(const part of ['services/web','services/clsi','services/chat','services/docstore','services/document-updater','services/filestore','services/history-v1','services/notifications','services/project-history','services/real-time','tools/migrations'])visit(pnp.findPackageLocator(path.join(source,part)+'/'))
+for(const part of ['services/web','services/clsi','services/chat','services/docstore','services/document-updater','services/filestore','services/history-v1','services/project-history','services/real-time','tools/migrations'])visit(pnp.findPackageLocator(path.join(source,part)+'/'))
 fs.mkdirSync(stage,{recursive:true})
 function sourceFilter(file){
  const rel=path.relative(source,file).replaceAll('\\','/')

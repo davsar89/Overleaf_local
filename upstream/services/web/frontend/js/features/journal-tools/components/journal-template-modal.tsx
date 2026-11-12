@@ -333,6 +333,7 @@ function JournalTemplateContent({ handleHide }: { handleHide: () => void }) {
                 onChange={() => setTemplate('gmd')}
               />
             </OLFormGroup>
+            {template === 'article' && <p>{t('template_preprint_guidance')}</p>}
             {(template === 'gmd' || template === 'acp') && (
               <>
                 <OLFormGroup controlId="journal-template-copernicus-journal">

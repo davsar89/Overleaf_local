@@ -242,7 +242,7 @@ test('GMD and ACP are the same class with distinct journal detection and filenam
   assert.equal(acp,gmd.replace('[gmd,manuscript]','[acp,manuscript]'))
   assert.equal(detectTemplate('\\documentclass[hess,manuscript]{copernicus}').template,null)
   assert.deepEqual(TEMPLATES.gmd.files,TEMPLATES.acp.files)
-  for(const [p,t,expected] of [['folder/main_AGU.tex','gmd','folder/main_gmd.tex'],['main_gmd.tex','acp','main_acp.tex'],['main_acp.ltx','article','main_article.ltx'],['main_acp','agu','main_agu']]) assert.equal(templateFileName(p,t),expected)
+  for(const [p,t,expected] of [['folder/main_AGU.tex','gmd','folder/main_gmd.tex'],['main_gmd.tex','acp','main_acp.tex'],['main_acp.ltx','article','main_arxiv.ltx'],['main_acp','agu','main_agu']]) assert.equal(templateFileName(p,t),expected)
 })
 test('native Copernicus authors, notes and metadata survive normalization and journal changes',()=>{
   const native=String.raw`\documentclass[gmd]{copernicus}

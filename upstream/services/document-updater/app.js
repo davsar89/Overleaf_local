@@ -205,6 +205,8 @@ app.use((error, req, res, next) => {
     return res.sendStatus(422)
   } else if (error instanceof Errors.OTTypeMismatchError) {
     return res.sendStatus(422)
+  } else if (error instanceof Errors.ProjectStateChangedError) {
+    return res.sendStatus(409) // desktop: setDoc's version is out of date
   } else {
     logger.error({ err: error, req }, 'request errored')
     return res.status(500).send('Oops, something went wrong')

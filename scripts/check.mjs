@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import {createRequire} from 'node:module'
 import {fileURLToPath} from 'node:url'
@@ -59,7 +60,7 @@ assert.equal((await indented.json()).text,'\\begin{itemize}\n    \\item Café on
 assert.equal((await indent({text:'x',indent:'x'})).status,400)
 // Tools → Change template: article → AGU (GRL) writes main_agu.tex with its files and makes it the main
 // document, main.tex untouched; an offline-bundled AGU compile with BibTeX; a journal change edits one line
-// in place; the switch back writes main_article.tex; AGU again updates main_agu.tex after a History label;
+// in place; the switch to the preprint writes main_arxiv.tex (arXiv's layout); AGU again updates main_agu.tex after a History label;
 // two reverts bring main_agu.tex back; a folder in the way of a switch is refused.
 const templateArchive=archiver('zip'),templateChunks=[],templateZipped=new Promise((resolve,reject)=>{templateArchive.on('end',resolve);templateArchive.on('error',reject)})
 templateArchive.on('data',chunk=>templateChunks.push(chunk))
@@ -81,7 +82,7 @@ const templateSwitch=async body=>{const r=await templatePost(body);assert.equal(
 const original=await projectFile('main.tex')
 let template=await templateState()
 assert.equal(template.rootDocPath,'main.tex');assert.equal(template.current.template,'article');assert.equal(template.lastChange,null);assert(template.journals.includes('Geophysical Research Letters'))
-assert.deepEqual(template.targets,{agu:{path:'main_agu.tex',exists:false,inPlace:false},article:{path:'main_article.tex',exists:false,inPlace:false},gmd:{path:'main_gmd.tex',exists:false,inPlace:false},acp:{path:'main_acp.tex',exists:false,inPlace:false}})
+assert.deepEqual(template.targets,{agu:{path:'main_agu.tex',exists:false,inPlace:false},article:{path:'main_arxiv.tex',exists:false,inPlace:false},gmd:{path:'main_gmd.tex',exists:false,inPlace:false},acp:{path:'main_acp.tex',exists:false,inPlace:false}})
 assert.equal((await templatePost({template:'agu'})).status,400);assert.equal((await templatePost({template:'agu',journal:'Nature'})).status,400)
 let switched=await templateSwitch({template:'agu',journal:'Geophysical Research Letters'})
 assert(switched.changes.includes('Added agujournal2019.cls and trackchanges.sty'));assert.deepEqual([switched.path,switched.created,switched.previous],['main_agu.tex',true,'main.tex'])
@@ -98,19 +99,20 @@ switched=await templateSwitch({template:'agu',journal:'JGR: Space Physics'});ass
 const jgr=await projectFile('main_agu.tex'),aguLines=agu.split('\n');assert.deepEqual(jgr.split('\n').filter((line,i)=>line!==aguLines[i]),['\\journalname{JGR: Space Physics}'])
 assert.deepEqual(await templateSwitch({template:'agu',journal:'JGR: Space Physics'}),{unchanged:true,changes:[],warnings:[]})
 template=await templateState();assert.equal(template.lastChange.description,'AGU journal (Geophysical Research Letters) → AGU journal (JGR: Space Physics) [main_agu.tex]')
-const toArticle=await templateSwitch({template:'article'});assert.deepEqual([toArticle.path,toArticle.created,toArticle.previous],['main_article.tex',true,'main_agu.tex'])
-template=await templateState();assert.equal(template.rootDocPath,'main_article.tex');assert.equal(template.current.template,'article');assert.match(await projectFile('main_article.tex'),/^\\documentclass\{article\}$/m)
-switched=await templateSwitch({template:'agu',journal:'Geophysical Research Letters'});assert.deepEqual([switched.path,switched.created,switched.previous],['main_agu.tex',false,'main_article.tex'])
-template=await templateState();assert.equal(template.rootDocPath,'main_agu.tex');assert.equal(template.lastChange.description,'Standard article → AGU journal (Geophysical Research Letters) [main_agu.tex]')
+const toArticle=await templateSwitch({template:'article'});assert.deepEqual([toArticle.path,toArticle.created,toArticle.previous],['main_arxiv.tex',true,'main_agu.tex'])
+template=await templateState();assert.equal(template.rootDocPath,'main_arxiv.tex');assert.equal(template.current.template,'article')
+const preprint=await projectFile('main_arxiv.tex');for(const line of ['\\pdfoutput=1','\\documentclass{article}','\\usepackage[margin=2.5cm]{geometry}'])assert(preprint.split('\n').includes(line),line)
+switched=await templateSwitch({template:'agu',journal:'Geophysical Research Letters'});assert.deepEqual([switched.path,switched.created,switched.previous],['main_agu.tex',false,'main_arxiv.tex'])
+template=await templateState();assert.equal(template.rootDocPath,'main_agu.tex');assert.equal(template.lastChange.description,'Preprint (arXiv, ESSOAr) → AGU journal (Geophysical Research Letters) [main_agu.tex]')
 assert.equal((await templatePost({labelId:'0123456789abcdef01234567'},'/revert')).status,404);assert.equal((await templatePost({labelId:'x'},'/revert')).status,400)
 assert.equal((await templatePost({labelId:template.lastChange.id},'/revert')).status,200);assert.equal(await projectFile('main_agu.tex'),jgr)
 template=await templateState();assert.equal(template.current.journal,'JGR: Space Physics')
 assert.equal((await templatePost({labelId:template.lastChange.id},'/revert')).status,200);assert.equal(await projectFile('main_agu.tex'),agu)
 template=await templateState();assert.equal(template.lastChange,null);assert.equal(await projectFile('main.tex'),original)
-// main_article.tex replaced by a folder of that name: the switch back refuses to write over it
+// main_arxiv.tex replaced by a folder of that name: the switch back refuses to write over it
 assert.equal((await request(`/project/${tid}/doc/${toArticle.docId}`,{method:'DELETE',headers:{'x-csrf-token':csrf}})).status,204)
-assert.equal((await request(`/project/${tid}/folder`,{method:'POST',headers:json,body:JSON.stringify({name:'main_article.tex'})})).status,200)
-const blocked=await templatePost({template:'article'});assert.equal(blocked.status,409);assert.match((await blocked.json()).message,/folder named main_article\.tex/)
+assert.equal((await request(`/project/${tid}/folder`,{method:'POST',headers:json,body:JSON.stringify({name:'main_arxiv.tex'})})).status,200)
+const blocked=await templatePost({template:'article'});assert.equal(blocked.status,409);assert.match((await blocked.json()).message,/folder named main_arxiv\.tex/)
 template=await templateState();assert.equal(template.rootDocPath,'main_agu.tex');assert.equal(await projectFile('main_agu.tex'),agu)
 // Files and names. Helpers: a zip import from {path: text}, a compile, a project's file paths and name.
 const crypto=await import('node:crypto'),sha256=data=>crypto.createHash('sha256').update(data).digest('hex')
@@ -145,25 +147,26 @@ await upload('x.txt','in a folder','sub/dir/x.txt');assert((await paths(id)).inc
 await pause(2000);assert.equal((await compile(id)).status,'success')
 // Subfolder sources are not compile output (Windows listed chapters\section.tex), on a second compile too.
 await pause(2000);const again=await compile(id,{incrementalCompilesEnabled:true});assert.equal(again.status,'success');assert(!again.outputFiles.some(file=>file.path.includes('section.tex')),JSON.stringify(again.outputFiles.map(f=>f.path)))
-// Open folder: a copy of a local folder becomes a project named after it. Build files, .git and names
-// Windows forbids are handled as in a zip; paths outside the folder, no .tex file, a count mismatch and
-// two files ending up with one name are refused, with no project left behind.
+// Open folder: a folder on disk becomes a project named after it and stays its folder (check-folder.mjs
+// checks the sync). Build files, .git, data and names the import can't keep stay out; a folder with no
+// .tex file, or no folder, is refused, with no project left behind.
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')
-const uploadFolder=async(name,files,extraPaths=[])=>{const body=new FormData();body.set('name',name);for(const p of [...Object.keys(files),...extraPaths])body.append('relativePath',p);for(const [p,data] of Object.entries(files))body.append('qqfile',new Blob([data]),p.split('/').pop());const r=await request('/project/new/upload-folder',{method:'POST',headers:{'x-csrf-token':csrf},body});return {status:r.status,body:await r.json()}}
+const work=fs.mkdtempSync(path.join(os.tmpdir(),'overleaf-check-'))
+async function openFolder(name,files){
+ const dir=path.join(work,name);for(const [p,data] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(dir,p)),{recursive:true});fs.writeFileSync(path.join(dir,p),data)}
+ const {jobId}=await (await request('/project/new/open-folder',{method:'POST',headers:json,body:JSON.stringify({path:dir})})).json()
+ for(;;){const state=await (await request(`/git/job/${jobId}`)).json();if(state.done)return state;await pause(200)}
+}
 const projectCount=async()=>(await (await request('/user/projects')).json()).projects.length
-const folderImport=await uploadFolder('Folder import check',{'main.tex':'\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\\input{sec/a}\n\\includegraphics[width=1cm]{fig/x}\n\\end{document}\n','sec/a.tex':'Imported from a folder.\n','fig/x.png':png,'data/big.bin':big.subarray(0,60*1024*1024),'notes/a:b.tex':'x\n','main.aux':'\\relax\n','.git/config':'[core]\n'})
-assert.equal(folderImport.status,200,JSON.stringify(folderImport));const fid=folderImport.body.project_id
+const folderImport=await openFolder('Folder import check',{'main.tex':'\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\\input{sec/a}\n\\includegraphics[width=1cm]{fig/x}\n\\end{document}\n','sec/a.tex':'Imported from a folder.\n','fig/x.png':png,'data/run.mat':big.subarray(0,1024),...(process.platform==='win32'?{}:{'notes/a:b.tex':'x\n'}),'main.aux':'\\relax\n','.git/config':'[core]\n'})
+assert(!folderImport.error,JSON.stringify(folderImport));const fid=folderImport.result.projectId
 assert.match(await nameOf(fid),/^Folder import check( \(\d+\))?$/);assert.equal(await rootOf(fid),'main.tex')
-const folderPaths=await paths(fid);for(const p of ['/main.tex','/sec/a.tex','/fig/x.png','/data/big.bin','/notes/a_b.tex'])assert(folderPaths.includes(p),`${p} in ${folderPaths}`)
-assert(!folderPaths.some(p=>p.endsWith("main.aux")||p.includes(".git")),JSON.stringify(folderPaths))
+assert.deepEqual((await paths(fid)).sort(),['/fig/x.png','/main.tex','/sec/a.tex'])
 assert.equal((await compile(fid)).status,'success')
 const before=await projectCount()
-const noTex=await uploadFolder('No tex',{'notes.txt':'x'});assert.equal(noTex.status,422);assert.equal(noTex.body.error,'The folder has no .tex file to compile.')
-assert.equal((await uploadFolder('Outside',{'main.tex':'x','../evil.tex':'x'})).status,400)
-assert.equal((await uploadFolder('Mismatch',{'main.tex':'x'},['extra.tex'])).status,400)
-const duplicate=await uploadFolder('Duplicate',{'main.tex':'x','x:y.tex':'x','x?y.tex':'x'});assert.equal(duplicate.status,422);assert.match(duplicate.body.error,/same name/)
+assert.equal((await openFolder('No tex',{'notes.txt':'x'})).error.key,'folder_has_no_tex_file')
+assert.equal((await openFolder('Missing',{})).error.key,'folder_not_found')
 assert.equal(await projectCount(),before)
-const uploads=path.join(root,'.dev-profile/tmp/uploads');if(fs.existsSync(uploads))assert.deepEqual(fs.readdirSync(uploads).filter(f=>f.startsWith('folder-')),[])
 // Make a copy (Windows: \main.tex broke the folder structure, so every copy failed).
 const copy=await (await request(`/Project/${id}/clone`,{method:'POST',headers:json,body:JSON.stringify({projectName:'Copy check'})})).json()
 assert.deepEqual((await paths(copy.project_id)).sort(),(await paths(id)).sort());await pause(1000);assert.equal((await compile(copy.project_id)).status,'success')

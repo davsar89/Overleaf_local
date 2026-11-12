@@ -30,16 +30,6 @@ export default {
       multerErrorHandler
     )
 
-    // Desktop: a new project from a copy of a local folder
-    webRouter.post(
-      '/project/new/upload-folder',
-      AuthenticationController.requireLogin(),
-      RateLimiterMiddleware.rateLimit(rateLimiters.projectUpload),
-      ProjectUploadController.uploadFolderMiddleware,
-      ProjectUploadController.uploadFolder,
-      multerErrorHandler
-    )
-
     if (Settings.enablePandocConversions) {
       webRouter.post(
         '/project/new/import-document',

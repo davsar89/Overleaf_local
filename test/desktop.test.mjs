@@ -46,7 +46,7 @@ test('window close: No keeps editing; Yes waits for saved shutdown', async () =>
     destroy(){this.destroyed=true}
     loadURL(){}
     loadFile(file,options){screens.push({file,state:JSON.parse(options.hash)});return Promise.resolve()}
-  }, Menu:{setApplicationMenu(){}}, session, shell:{}, dialog:{showMessageBoxSync(parent, options){
+  }, Menu:{setApplicationMenu(){}}, session, shell:{}, ipcMain:{handle(){}}, dialog:{showMessageBoxSync(parent, options){
     assert.equal(parent,window)
     assert.deepEqual([...options.buttons],['Yes','No'])
     assert.equal(options.message,'Are you sure you want to quit?')
@@ -89,14 +89,16 @@ test('window close: No keeps editing; Yes waits for saved shutdown', async () =>
 
 test('every window, pop-ups too, keeps other sites in the browser; only the app gets the clipboard', async () => {
   const app = new EventEmitter(), server = new EventEmitter(), opened = []
-  let request, check
+  let request, check, chooseFolder
   app.setPath = () => {}; app.requestSingleInstanceLock = () => true; app.whenReady = () => Promise.resolve(); app.quit = () => {}
   server.exitCode = null; server.stdout = new EventEmitter(); server.stderr = new EventEmitter()
   load({app, BrowserWindow:class extends EventEmitter {
     constructor(){super();this.webContents=new EventEmitter()}
     loadURL(){}
     loadFile(){return Promise.resolve()}
-  }, Menu:{setApplicationMenu(){},buildFromTemplate(){}}, shell:{openExternal:url=>opened.push(url)}, dialog:{},
+  }, Menu:{setApplicationMenu(){},buildFromTemplate(){}}, shell:{openExternal:url=>opened.push(url)},
+  ipcMain:{handle:(name,handler)=>{assert.equal(name,'choose-folder');chooseFolder=handler}},
+  dialog:{showOpenDialog:async()=>({canceled:false,filePaths:['/home/me/paper']})},
   session:{defaultSession:{setPermissionRequestHandler:handler=>{request=handler},setPermissionCheckHandler:handler=>{check=handler}}}}, server)
   await new Promise(resolve=>setImmediate(resolve))
   server.emit('message',{type:'ready',url:'http://localhost:8785/project'})
@@ -115,6 +117,9 @@ test('every window, pop-ups too, keeps other sites in the browser; only the app 
   assert.equal(granted('clipboard-read','https://example.org/'), false)
   assert.equal(check(null,'geolocation','http://localhost:8785'), false)
   assert.equal(check(null,'clipboard-read','http://localhost:8785'), true)
+  // the folder chooser (New project > Open folder) answers the app's own pages only
+  assert.equal(await chooseFolder({senderFrame:{url:'http://localhost:8785/project'}}), '/home/me/paper')
+  assert.equal(await chooseFolder({senderFrame:{url:'https://example.org/'}}), null)
 })
 
 test('startup screen renders real completed stages and treats status as text', () => {

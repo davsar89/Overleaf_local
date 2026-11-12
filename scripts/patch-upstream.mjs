@@ -12,7 +12,6 @@ replace('config/overleaf.cjs',"'http://127.0.0.2:8080'","`http://${process.env.O
 for(const name of ['project','global'])replace('config/overleaf.cjs',`'/var/lib/overleaf/data/history/overleaf-${name}-blobs'`,`Path.join(DATA_DIR, 'history/overleaf-${name}-blobs')`)
 replace('upstream/services/history-v1/app.js',"app.listen(port, '127.0.0.2', err => {","app.listen(port, process.env.LISTEN_ADDRESS || '127.0.0.1', err => {")
 replace('upstream/.pnp.register.mjs',"if (specifier.startsWith('file://')) {", "if (path.isAbsolute(specifier)) {\n      url = pathToFileURL(specifier).href\n    } else if (specifier.startsWith('file://')) {")
-replace('upstream/services/notifications/app.ts', 'if (import.meta.url === `file://${process.argv[1]}`) {', 'if (import.meta.main) {')
 // These are virtual project-tree paths, shared by history, compile and export.
 replace('upstream/services/web/app/src/Features/Project/ProjectEntityHandler.mjs', "import path from 'node:path'", "import path from 'node:path/posix'")
 const archiveFile='upstream/services/web/app/src/Features/Uploads/ArchiveManager.mjs'

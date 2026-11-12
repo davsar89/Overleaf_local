@@ -21,7 +21,6 @@ export type GitChange = { status: 'A' | 'M' | 'D'; path: string }
 export type GitInfo = {
   linked: boolean
   gitMissing?: boolean
-  owned: boolean
   folder: string
   branch: string
   branches: string[]
@@ -116,10 +115,6 @@ export default function GitSyncModal({
         ...options,
       })
     )
-  const follow = async () => {
-    await run(`/project/${projectId}/git/follow`, {})
-    load()
-  }
 
   const remote = info?.remotes.find(r => r.name === info.remote)
   const summary =
@@ -184,20 +179,7 @@ export default function GitSyncModal({
               }
             />
           )}
-          {info?.problem && (
-            <>
-              <GitErrorMessage error={info.problem} />
-              {info.problem.code === 'branch_changed' && (
-                <OLButton
-                  variant="secondary"
-                  onClick={follow}
-                  disabled={!!phase}
-                >
-                  {t('git_follow_branch', { branch: info.problem.detail })}
-                </OLButton>
-              )}
-            </>
-          )}
+          {info?.problem && <GitErrorMessage error={info.problem} />}
           {info && !info.problem && !result && (
             <>
               {info.changes.length === 0 ? (

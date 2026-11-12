@@ -3,6 +3,7 @@ import UserCreator from '../../app/src/Features/User/UserCreator.mjs'
 import UserGetter from '../../app/src/Features/User/UserGetter.mjs'
 import UserSessionsManager from '../../app/src/Features/User/UserSessionsManager.mjs'
 import SessionManager from '../../app/src/Features/Authentication/SessionManager.mjs'
+import FolderLinkManager from '../../app/src/Features/FolderLink/FolderLinkManager.mjs'
 
 // One identity per installation; a fixed primary key also prevents startup races.
 const userId = new mongodb.ObjectId('6ac91f700000000000000001')
@@ -62,6 +63,8 @@ async function enterWorkspace(req, res, next) {
 const entryPages = new Set(['/', '/launchpad', '/login', '/register', '/logout'])
 
 export default {
+  // projects are folders on disk, kept in step with the editor (FolderLink)
+  start: () => FolderLinkManager.start(),
   router: {
     applyNonCsrfRouter(webRouter) {
       // This extension runs after Passport and before Overleaf's CSRF middleware.

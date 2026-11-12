@@ -51,8 +51,10 @@ export function applyOpsToSnapshot(backup: OfflineDocBackupRecord): string {
 }
 
 // All times below are in milliseconds
-const SINGLE_USER_FLUSH_DELAY = 2000
-const MULTI_USER_FLUSH_DELAY = 500
+// Desktop: one user, on this computer, so batching edits saves no server load; sent at once,
+// they reach the project's folder within a second
+const SINGLE_USER_FLUSH_DELAY = 250
+const MULTI_USER_FLUSH_DELAY = 250
 const INFLIGHT_OP_TIMEOUT = 5000 // Retry sending ops after 5 seconds without an ack
 const WAIT_FOR_CONNECTION_TIMEOUT = 500
 const FATAL_OP_TIMEOUT = intermittentConnectionImprovementsEnabled

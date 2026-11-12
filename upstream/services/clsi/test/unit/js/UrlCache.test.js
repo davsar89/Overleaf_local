@@ -44,6 +44,11 @@ describe('UrlCache', () => {
         copyFile: sinon.stub().resolves(),
         rename: sinon.stub().resolves(),
         access: sinon.stub().resolves(),
+        // no destination yet, unless a case says otherwise
+        stat: sinon
+          .stub()
+          .rejects(Object.assign(new Error('ENOENT'), { code: 'ENOENT' })),
+        readFile: sinon.stub(),
       },
     }
 
@@ -123,6 +128,36 @@ describe('UrlCache', () => {
           }
         )
       })
+    })
+
+    it('should leave a destination holding the same bytes as it is', async ctx => {
+      ctx.fs.promises.stat.resolves({ size: 3 })
+      ctx.fs.promises.readFile.resolves(Buffer.from('abc'))
+      await ctx.UrlCache.promises.downloadUrlToFile(
+        ctx.project_id,
+        ctx.url,
+        ctx.fallbackURL,
+        ctx.destPath,
+        ctx.lastModified
+      )
+      expect(ctx.fs.promises.copyFile.called).to.equal(false)
+      expect(ctx.UrlFetcher.promises.pipeUrlToFileWithRetry.called).to.equal(
+        false
+      )
+    })
+
+    it('should copy over a destination of the same size with other bytes', async ctx => {
+      ctx.fs.promises.stat.resolves({ size: 3 })
+      ctx.fs.promises.readFile.onCall(0).resolves(Buffer.from('abc'))
+      ctx.fs.promises.readFile.onCall(1).resolves(Buffer.from('abd'))
+      await ctx.UrlCache.promises.downloadUrlToFile(
+        ctx.project_id,
+        ctx.url,
+        ctx.fallbackURL,
+        ctx.destPath,
+        ctx.lastModified
+      )
+      expect(ctx.fs.promises.copyFile.calledOnce).to.equal(true)
     })
 
     it('should raise non cache-miss errors', async ctx => {

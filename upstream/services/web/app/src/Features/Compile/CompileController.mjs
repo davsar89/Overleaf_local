@@ -21,6 +21,7 @@ import Features from '../../infrastructure/Features.mjs'
 import ClsiCacheController from './ClsiCacheController.mjs'
 import { prepareZipAttachment } from '../../infrastructure/Response.mjs'
 import ClsiCacheHandler from './ClsiCacheHandler.mjs'
+import FolderLinkManager from '../FolderLink/FolderLinkManager.mjs'
 import {
   getFilePath,
   getOutputFileURL,
@@ -469,6 +470,8 @@ const _CompileController = {
       options.pdfCachingMinChunkSize = pdfCachingMinChunkSize
     }
 
+    // desktop: a file just saved in the project's folder is compiled too
+    await FolderLinkManager.settled(projectId)
     const {
       status,
       outputFiles,
@@ -487,6 +490,11 @@ const _CompileController = {
         Metrics.inc('compile-error')
         throw error
       })
+    FolderLinkManager.saveOutput(projectId, userId, {
+      outputFiles,
+      clsiServerId,
+      buildId,
+    })
 
     Metrics.inc('compile-status', 1, { status })
     if (pdfDownloadDomain && outputUrlPrefix) {

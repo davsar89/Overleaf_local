@@ -12,9 +12,9 @@ try {
       if (error.code !== 94) throw error
       await admin.command({ replSetInitiate: { _id: 'overleaf', members: [{ _id: 0, host: `${process.env.OVERLEAF_INTERNAL_HOST}:27017` }] } })
     }
-    for (let i=0; i<60; i++) {
+    for (let i=0; i<600; i++) {
       if ((await admin.command({ hello: 1 })).isWritablePrimary) process.exit(0)
-      await new Promise(resolve => setTimeout(resolve, 500))
+      await new Promise(resolve => setTimeout(resolve, 50))
     }
     throw new Error('MongoDB replica set did not elect a primary')
   } else if (process.argv[2] === 'stop') {

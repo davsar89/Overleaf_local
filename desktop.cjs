@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, dialog, session } = require('electron')
+const { app, BrowserWindow, Menu, shell, dialog, session, ipcMain } = require('electron')
 const { fork } = require('node:child_process')
 const path = require('node:path')
 const fs = require('node:fs')
@@ -28,6 +28,14 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => callback(granted(permission, details.requestingUrl)))
   session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) => granted(permission, requestingOrigin))
   root = app.isPackaged ? path.join(process.resourcesPath,'server') : __dirname
+  // New projects' folders (start.mjs): the system's Documents folder, wherever it is.
+  if (app.isPackaged) process.env.OVERLEAF_DESKTOP_PROJECTS ||= path.join(app.getPath('documents'),'Local Overleaf')
+  // New project ▸ Open folder: the system's folder chooser, for the app's own pages only.
+  ipcMain.handle('choose-folder', async event => {
+    if (!own(event.senderFrame.url)) return null
+    const chosen = await dialog.showOpenDialog(window, {properties:['openDirectory']})
+    return chosen.canceled ? null : chosen.filePaths[0]
+  })
   const config = require(path.join(root,'config/runtime.json')), runtime = {...config,...config[process.platform]}
   Menu.setApplicationMenu(null)
   // The editor has its own menu bar; Alt shows this one (browser, logs), and its shortcuts work while hidden.

@@ -46,6 +46,9 @@ const forward = p => p.replaceAll('\\','/')
 const git = (win?[process.env.ProgramFiles,process.env.LOCALAPPDATA&&path.join(process.env.LOCALAPPDATA,'Programs')].filter(Boolean).map(d=>path.join(d,'Git/cmd/git.exe')).concat((process.env.PATH||'').split(';').map(d=>path.join(d,'git.exe'))):['/usr/bin/git','/usr/local/bin/git']).find(p=>fs.existsSync(p))||''
 const env = {...process.env, NODE_ENV:'production', OVERLEAF_CONFIG:path.join(root,'config/overleaf.cjs'),
   OVERLEAF_DESKTOP_GIT:git,
+  // New projects' folders: Documents/Local Overleaf (desktop.cjs gives the system's Documents);
+  // a development profile keeps its own.
+  OVERLEAF_DESKTOP_PROJECTS:process.env.OVERLEAF_DESKTOP_PROJECTS||(dev?path.join(profile,'projects'):path.join(process.env.USERPROFILE||process.env.HOME,'Documents','Local Overleaf')),
   OVERLEAF_DESKTOP_WATCH:process.argv.includes('--watch')?'1':'0',
   OVERLEAF_SOURCE:upstream, OVERLEAF_DESKTOP_PROFILE:profile, OVERLEAF_INTERNAL_HOST:host,
   WEB_API_PORT:String(runtime.webPort),
@@ -63,6 +66,8 @@ const env = {...process.env, NODE_ENV:'production', OVERLEAF_CONFIG:path.join(ro
   LATEXINDENT_SCRIPT:path.join(root,'runtime/tex',win?'texmfs/install':'texmf-dist','scripts/latexindent/latexindent.pl'),
   ENABLED_LINKED_FILE_TYPES:'project_file,project_output_file',
   NODE_OPTIONS:'', LANG:'C', LC_ALL:'C', LC_CTYPE:'C',
+  // Node keeps the services' compiled code between launches: 0.6 s less startup (4.6 to 4.0 s here)
+  NODE_COMPILE_CACHE:path.join(profile,'cache','node'),
   // Linux: Perl, Ghostscript (epstopdf) and pdftocairo come from the system (the .deb depends on them).
   PATH:(win?[texbin,path.dirname(binary('perl')),path.join(root,'runtime/perl/c/bin'),path.dirname(binary('node')),process.env.SystemRoot+'/System32']:[texbin,path.dirname(binary('node')),'/usr/local/bin','/usr/bin','/bin']).join(path.delimiter),
   NODE_CONFIG:JSON.stringify({maxFileUploadSize:String(Number.MAX_SAFE_INTEGER),persistor:{backend:'fs',useSubdirectories:true},mongo:{uri:`mongodb://${host}:27017/sharelatex?replicaSet=overleaf`},blobStore:{globalBucket:forward(path.join(profile,'data/history/overleaf-global-blobs')),projectBucket:forward(path.join(profile,'data/history/overleaf-project-blobs'))},chunkStore:{bucket:forward(path.join(profile,'data/history/overleaf-chunks'))},zipStore:{bucket:forward(path.join(profile,'data/history/overleaf-zips'))}})
@@ -72,7 +77,7 @@ delete env.FONTCONFIG_PATH
 // TeX Live writes its caches (luaotfload, fontconfig) to the profile; XeTeX finds fonts through fonts.conf.
 // It never downloads a missing package: the user's ~/texmf can hold one.
 if(!win)Object.assign(env,{TEXMFVAR:path.join(profile,'texmf-var'),TEXMFCONFIG:path.join(profile,'texmf-config'),TEXMFHOME:path.join(process.env.HOME,'texmf'),FONTCONFIG_FILE:path.join(profile,'fonts.conf')})
-for(const name of ['CHAT','CLSI','DOCSTORE','DOCUMENT_UPDATER','DOCUPDATER','FILESTORE','HISTORY_V1','NOTIFICATIONS','PROJECT_HISTORY','REALTIME','WEB','WEB_API']) env[`${name}_HOST`]=host
+for(const name of ['CHAT','CLSI','DOCSTORE','DOCUMENT_UPDATER','DOCUPDATER','FILESTORE','HISTORY_V1','PROJECT_HISTORY','REALTIME','WEB','WEB_API']) env[`${name}_HOST`]=host
 const nodeFlags = ['--require',path.join(upstream,'.pnp.cjs'),'--import',pathToFileURL(path.join(upstream,'.pnp.register.mjs')).href]
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms))
 async function waitPort(address,port,timeout=60000) {
@@ -80,7 +85,7 @@ async function waitPort(address,port,timeout=60000) {
   while(Date.now()<deadline) {
     if(cancelStartup&&!startupFinished)throw new Error('Startup cancelled')
     if(await new Promise(resolve=>{const s=net.connect({host:address,port});s.setTimeout(500);s.once('connect',()=>{s.destroy();resolve(true)});s.once('error',()=>resolve(false));s.once('timeout',()=>{s.destroy();resolve(false)})})) return
-    await sleep(300)
+    await sleep(25)
   }
   throw new Error(`Service did not listen at ${address}:${port}. See ${logdir}`)
 }
@@ -169,7 +174,7 @@ process.on('disconnect',()=>shutdown()) // Electron crash/forced close: still fl
 function progress(step,title,detail,mode='startup'){console.log(title);if(process.connected)process.send({type:'progress',mode,step,title,detail})}
 try {
   progress(1,'Preparing LaTeX',texNeedsPrepare?'Setting up your bundled LaTeX tools. First launch can take a little longer.':'Checking your LaTeX tools and font cache.')
-  for(const p of [27017,6379,runtime.webPort,3010,3013,3016,3003,3009,3100,3042,3054,3026,8080])await requireFree(host,p)
+  for(const p of [27017,6379,runtime.webPort,3010,3013,3016,3003,3009,3100,3054,3026,8080])await requireFree(host,p)
   await requireFree('127.0.0.1',port)
   if(texNeedsPrepare){
     console.log('Preparing the private LaTeX installation...')
@@ -196,25 +201,36 @@ try {
   fs.writeFileSync(env.SITE_MAINTENANCE_FILE,'')
   timing('environment')
   progress(2,'Opening local storage','Connecting to your saved projects and document history.')
+  // east checks every migration against Mongo (0.4 s): skipped while the list of migrations is
+  // the one last applied to this profile's database
+  const migrations=path.join(upstream,'tools/migrations'),applied=path.join(profile,'migrations-applied.txt')
+  const list=fs.readdirSync(migrations).filter(name=>/^\d+_.+\.mjs$/.test(name)).join('\n')
+  const migrate=!fs.existsSync(applied)||fs.readFileSync(applied,'utf8')!==list
   launch('mongo',binary('mongo'),['--bind_ip',host,'--port','27017','--dbpath',path.join(profile,'mongo'),'--replSet','overleaf'])
   launch('redis',binary('redis'),['--bind',host,'--port','6379','--dir',forward(path.join(profile,'redis')),'--appendonly','yes','--appendfsync','always'])
+  // The services start with the databases, as their clients wait for Mongo and Redis; web too,
+  // unless the database must be migrated first.
+  const web=()=>nodeService('web','services/web/app.mjs',{ENABLED_SERVICES:'web,api',WEB_PORT:String(runtime.webPort)})
+  if(!migrate)web()
+  const services=[['chat','app.js'],['clsi','app.js'],['docstore','app.js'],['document-updater','app.js'],['filestore','app.js'],['history-v1','app.js'],['project-history','app.js'],['real-time','app.js']]
+  for(const [name,entry] of services)nodeService(name,`services/${name}/${entry}`,name==='history-v1'?{NODE_CONFIG_DIR:path.join(upstream,'services/history-v1/config')}:{})
   await Promise.all([waitPort(host,27017),waitPort(host,6379)])
   await runNode('mongo-init',path.join(root,'scripts/database.mjs'),['init'])
   timing('databases')
   progress(3,'Preparing your projects','Making sure your workspace is ready for this version.')
   createRequire(import.meta.url)(path.join(upstream,'.pnp.cjs')).setup()
-  const require=createRequire(path.join(upstream,'tools/migrations/package.json'))
-  const east=require.resolve('east/bin/east')
-  // east resolves an adapter containing path.sep against cwd, then import()s it: Windows needs
-  // a file URL (no backslash, and import() refuses C:\), Linux an absolute path.
-  const adapter=path.join(upstream,'tools/migrations/lib/adapter.mjs')
-  await runNode('migrations',path.join(root,'scripts/service.mjs'),[east,'--es-modules','--adapter',win?pathToFileURL(adapter).href:adapter,'migrate','-t','server-ce'],path.join(upstream,'tools/migrations'))
+  if(migrate){
+    const east=createRequire(path.join(migrations,'package.json')).resolve('east/bin/east')
+    // east resolves an adapter containing path.sep against cwd, then import()s it: Windows needs
+    // a file URL (no backslash, and import() refuses C:\), Linux an absolute path.
+    const adapter=path.join(migrations,'lib/adapter.mjs')
+    await runNode('migrations',path.join(root,'scripts/service.mjs'),[east,'--es-modules','--adapter',win?pathToFileURL(adapter).href:adapter,'migrate','-t','server-ce'],migrations)
+    fs.writeFileSync(applied,list)
+    web()
+  }
   timing('migrations')
   progress(4,'Starting the editor','Getting editing, PDF compilation and history ready.')
-  const services=[['chat','app.js'],['clsi','app.js'],['docstore','app.js'],['document-updater','app.js'],['filestore','app.js'],['history-v1','app.js'],['notifications','app.ts'],['project-history','app.js'],['real-time','app.js']]
-  for(const [name,entry] of services)nodeService(name,`services/${name}/${entry}`,name==='history-v1'?{NODE_CONFIG_DIR:path.join(upstream,'services/history-v1/config')}:{})
-  nodeService('web','services/web/app.mjs',{ENABLED_SERVICES:'web,api',WEB_PORT:String(runtime.webPort)})
-  await Promise.all([runtime.webPort,3010,3013,3016,3003,3009,3100,3042,3054,3026].map(p=>waitPort(host,p)))
+  await Promise.all([runtime.webPort,3010,3013,3016,3003,3009,3100,3054,3026].map(p=>waitPort(host,p)))
   timing('services')
   progress(5,'Opening your workspace','Almost there. Checking the connection to your editor.')
   const nginx=fs.readFileSync(path.join(root,'config/nginx.conf'),'utf8').replaceAll('@HOST@',host).replaceAll('@PORT@',String(port)).replaceAll('@WEB_PORT@',String(runtime.webPort)).replaceAll('@PUBLIC@',forward(path.join(upstream,'services/web/public'))).replaceAll('@OUTPUT@',forward(path.join(profile,'data/output'))).replaceAll('@RUNTIME@',win?'native-windows':'native-linux').replaceAll('@MIME@',forward(path.join(path.dirname(binary('nginx')),'conf/mime.types')))

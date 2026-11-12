@@ -52,7 +52,13 @@ async function createProjectFromDirectory(
   ownerId,
   defaultName,
   contentsPath,
-  { useTitle = true, requireTex = false, stripTopLevel = true, mtimes } = {}
+  {
+    useTitle = true,
+    requireTex = false,
+    stripTopLevel = true,
+    mtimes,
+    keep,
+  } = {}
 ) {
   const dir = stripTopLevel
     ? await ArchiveManager.promises.findTopLevelDirectory(contentsPath)
@@ -75,7 +81,7 @@ async function createProjectFromDirectory(
     uniqueName
   )
   try {
-    await _initializeProjectWithZipContents(ownerId, project, dir, false)
+    await _initializeProjectWithZipContents(ownerId, project, dir, false, keep)
 
     if (path) {
       await ProjectRootDocManager.promises.setRootDocFromName(project._id, path)
@@ -168,13 +174,16 @@ async function _initializeProjectWithZipContents(
   ownerId,
   project,
   contentsPath,
-  stripTopLevel = true
+  stripTopLevel = true,
+  keep
 ) {
   const topLevelDir = stripTopLevel
     ? await ArchiveManager.promises.findTopLevelDirectory(contentsPath)
     : contentsPath
-  const importEntries =
-    await FileSystemImportManager.promises.importDir(topLevelDir)
+  const importEntries = await FileSystemImportManager.promises.importDir(
+    topLevelDir,
+    keep
+  )
   const { fileEntries, docEntries } = await _createEntriesFromImports(
     project,
     importEntries

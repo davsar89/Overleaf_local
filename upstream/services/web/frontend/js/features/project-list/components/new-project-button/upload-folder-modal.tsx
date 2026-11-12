@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   OLModal,
@@ -8,47 +8,24 @@ import {
   OLModalTitle,
 } from '@/shared/components/ol/ol-modal'
 import OLButton from '@/shared/components/ol/ol-button'
+import OLFormControl from '@/shared/components/ol/ol-form-control'
 import Notification from '@/shared/components/notification'
 import { useFeatureFlag } from '@/shared/context/split-test-context'
 import getMeta from '@/utils/meta'
-import { postJSON } from '@/infrastructure/fetch-json'
-import { isAcceptableFile } from '@/features/file-tree/util/is-acceptable-file'
-import {
-  GitError,
-  GitErrorMessage,
-  GitRoute,
-  runGitJob,
-} from '@/features/git-sync/components/git-shared'
+import { useRefWithAutoFocus } from '@/shared/hooks/use-ref-with-auto-focus'
+import { GitError, runGitJob } from '@/features/git-sync/components/git-shared'
 
 declare global {
   interface Window {
-    // desktop-preload.cjs, in the desktop app only
-    desktop?: { pathForFile: (file: File) => string }
+    // desktop-preload.cjs, in the desktop app only: the system's folder chooser
+    desktop?: { chooseFolder: () => Promise<string | null> }
   }
 }
 
-// GitSyncManager.folderInfo: the repository holding a chosen folder
-type FolderGit = {
-  prefix: string
-  branch: string
-  busy: boolean
-  remotes: { name: string; url: string }[]
-  uncommitted: number
-  linkedProjectId: string | null
-}
-
-// the main document candidates the server looks for (ProjectRootDocManager)
-const TEX_FILE = /\.(tex|rtex|rnw)$/i
-
-const megabytes = (bytes: number) =>
-  `${(bytes / 1024 / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`
-
-type Progress = { count: number; size: number; sent: number }
-
 /**
- * Desktop: a new project from a copy of a local folder. Chromium's folder picker lists every
- * file below the folder; .git and build files are left out here, so they are never uploaded
- * (the server leaves them out too). Each file goes with its path below the folder.
+ * Desktop: a folder on disk becomes a project and stays its folder: the editor saves into it, and
+ * what other programs save there appears in the editor (FolderLink). The desktop app picks the
+ * folder with the system's chooser; a path can also be typed or pasted.
  */
 function UploadFolderModal({
   onHide,
@@ -59,130 +36,33 @@ function UploadFolderModal({
 }) {
   const { t } = useTranslation()
   const themed = useFeatureFlag('themed-modals')
-  const input = useRef<HTMLInputElement>(null)
-  const request = useRef<XMLHttpRequest | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [progress, setProgress] = useState<Progress | null>(null)
-  // a Git folder (desktop app): open it linked, or import a copy of the chosen files
-  const [git, setGit] = useState<{
-    path: string
-    info: FolderGit
-    files: File[]
-  }>()
-  const [linking, setLinking] = useState(false)
-  const [gitError, setGitError] = useState<GitError>()
+  const [path, setPath] = useState('')
+  const [opening, setOpening] = useState(false)
+  const [error, setError] = useState<GitError>()
+  const { autoFocusedRef } = useRefWithAutoFocus<HTMLInputElement>()
 
-  // closing the dialog cancels an upload
-  useEffect(() => () => request.current?.abort(), [])
-
-  const upload = useCallback(
-    (files: File[]) => {
-      // webkitRelativePath is "<folder>/<path below it>", with / on every platform
-      const below = (file: File) => file.webkitRelativePath.split('/').slice(1)
-      // checked below a fixed name, so the picked folder's own name can't match a rule
-      const kept = files.filter(file =>
-        isAcceptableFile(
-          file.name,
-          ['folder', ...below(file).slice(0, -1)].join('/')
-        )
-      )
-      if (!kept.some(file => TEX_FILE.test(file.name))) {
-        setError(t('folder_has_no_tex_file'))
-        return
-      }
-      const paths = kept.map(file => below(file).join('/'))
-      const folders = new Set(
-        paths.flatMap(path => {
-          const parts = path.split('/')
-          return parts
-            .slice(0, -1)
-            .map((_, i) => parts.slice(0, i + 1).join('/'))
-        })
-      )
-      const { maxEntitiesPerProject } = getMeta('ol-ExposedSettings')
-      if (kept.length + folders.size > maxEntitiesPerProject) {
-        setError(t('folder_has_too_many_files', { max: maxEntitiesPerProject }))
-        return
-      }
-
-      const form = new FormData()
-      form.append('name', files[0].webkitRelativePath.split('/')[0])
-      // text fields, which multipart sends as UTF-8 (file names in it are read as Latin-1)
-      for (const path of paths) form.append('relativePath', path)
-      for (const file of kept) form.append('qqfile', file)
-
-      const xhr = new XMLHttpRequest()
-      request.current = xhr
-      setError(null)
-      setProgress({
-        count: kept.length,
-        size: kept.reduce((sum, file) => sum + file.size, 0),
-        sent: 0,
-      })
-      xhr.upload.onprogress = event =>
-        setProgress(current => current && { ...current, sent: event.loaded })
-      xhr.onload = () => {
-        let body: { project_id?: string; error?: string } | undefined
-        try {
-          body = JSON.parse(xhr.responseText)
-        } catch {}
-        if (xhr.status === 200 && body?.project_id) {
-          openProject(body.project_id)
-          return
-        }
-        setProgress(null)
-        setError(body?.error || t('upload_failed'))
-      }
-      xhr.onerror = () => {
-        setProgress(null)
-        setError(t('upload_failed'))
-      }
-      // no timeout: a large folder takes the server a while to import
-      xhr.open('POST', '/project/new/upload-folder')
-      xhr.setRequestHeader('X-CSRF-TOKEN', getMeta('ol-csrfToken'))
-      xhr.send(form)
-    },
-    [openProject, t]
-  )
-
-  // The chosen folder's path: a file's path minus its part below the folder ("<folder>/a/b.tex").
-  // Only the desktop app knows it; elsewhere, and for a plain folder, the files are uploaded.
-  const choose = useCallback(
-    async (files: File[]) => {
-      const file = files[0]
-      const full = file && window.desktop?.pathForFile(file)
-      if (!full) return upload(files)
-      const relative = file.webkitRelativePath
-      const path = full.slice(
-        0,
-        full.length - relative.length + relative.indexOf('/')
-      )
-      const { info } = await postJSON('/project/new/git-folder-info', {
-        body: { path },
-      }).catch(() => ({ info: null }))
-      if (info) setGit({ path, info, files })
-      else upload(files)
-    },
-    [upload]
-  )
-
-  const openLinked = async () => {
-    if (!git) return
-    setLinking(true)
-    setGitError(undefined)
+  const open = async (folder: string) => {
+    if (!folder.trim()) return
+    setOpening(true)
+    setError(undefined)
     try {
       const { projectId } = await runGitJob<{ projectId: string }>(
-        '/project/new/open-git-folder',
-        { path: git.path }
+        '/project/new/open-folder',
+        { path: folder }
       )
       openProject(projectId)
     } catch (error) {
-      setGitError(error as GitError)
-      setLinking(false)
+      setError(error as GitError)
+      setOpening(false)
     }
   }
-  const linkable =
-    git && git.info.branch && !git.info.busy && !git.info.linkedProjectId
+  const browse = async () => {
+    const chosen = await window.desktop?.chooseFolder()
+    if (!chosen) return
+    setPath(chosen)
+    open(chosen)
+  }
+  const { maxEntitiesPerProject } = getMeta('ol-ExposedSettings')
 
   return (
     <OLModal
@@ -193,108 +73,65 @@ function UploadFolderModal({
       backdrop="static"
       themed={themed}
     >
-      <OLModalHeader>
-        <OLModalTitle as="h3">{t('open_folder')}</OLModalTitle>
-      </OLModalHeader>
-      <OLModalBody>
-        <p>{t('folder_import_explanation')}</p>
-        <input
-          ref={input}
-          type="file"
-          hidden
-          multiple
-          {...{ webkitdirectory: '' }}
-          onChange={event => {
-            const files = Array.from(event.target.files ?? [])
-            event.target.value = '' // the same folder can be chosen again
-            choose(files)
-          }}
-        />
-        {git && !progress && (
-          <div>
-            <GitRoute
-              branch={git.info.branch}
-              remote={
-                git.info.remotes.find(r => r.name === 'origin') ??
-                git.info.remotes[0]
-              }
-              extra={
-                git.info.uncommitted
-                  ? t('git_n_uncommitted', { count: git.info.uncommitted })
-                  : undefined
-              }
+      <form
+        onSubmit={event => {
+          event.preventDefault()
+          open(path)
+        }}
+      >
+        <OLModalHeader>
+          <OLModalTitle as="h3">{t('open_folder')}</OLModalTitle>
+        </OLModalHeader>
+        <OLModalBody>
+          <p>{t('open_folder_explanation')}</p>
+          <div className="d-flex gap-2">
+            <OLFormControl
+              value={path}
+              onChange={event => setPath(event.target.value)}
+              placeholder={t('folder_path')}
+              aria-label={t('folder_path')}
+              disabled={opening}
+              ref={autoFocusedRef}
             />
-            {git.info.busy && <p>{t('git_error_operation_in_progress')}</p>}
-            {git.info.linkedProjectId ? (
-              <p>
-                {t('git_error_already_linked')}{' '}
-                <OLButton
-                  variant="link"
-                  onClick={() => openProject(git.info.linkedProjectId!)}
-                >
-                  {t('open_project')}
-                </OLButton>
-              </p>
-            ) : (
-              <p>{t('git_open_linked_explanation')}</p>
+            {window.desktop && (
+              <OLButton variant="secondary" onClick={browse} disabled={opening}>
+                {t('browse')}
+              </OLButton>
             )}
-            {git.info.uncommitted > 0 && (
-              <p>{t('git_uncommitted_explanation')}</p>
-            )}
-            {gitError && <GitErrorMessage error={gitError} />}
           </div>
-        )}
-        {error && <Notification type="error" content={error} />}
-        {progress && (
-          <div aria-live="polite">
-            <p>
-              {t('uploading_n_files', {
-                count: progress.count,
-                size: megabytes(progress.size),
-              })}
+          {opening && (
+            <p className="mt-3 mb-0" aria-live="polite">
+              {t('opening_folder')}
             </p>
-            <progress
-              className="w-100"
-              value={progress.sent}
-              max={progress.size || 1}
+          )}
+          {error && (
+            <Notification
+              type="error"
+              className="mt-3"
+              content={
+                <>
+                  <p>{t(error.key, { max: maxEntitiesPerProject })}</p>
+                  {error.detail && (
+                    <pre className="git-muted mb-0">{error.detail}</pre>
+                  )}
+                </>
+              }
             />
-          </div>
-        )}
-      </OLModalBody>
-      <OLModalFooter>
-        <OLButton variant="secondary" onClick={onHide}>
-          {t('cancel')}
-        </OLButton>
-        {git ? (
-          <>
-            <OLButton
-              variant="secondary"
-              disabled={linking}
-              onClick={() => {
-                upload(git.files)
-                setGit(undefined)
-              }}
-            >
-              {t('git_import_copy')}
-            </OLButton>
-            <OLButton
-              variant="primary"
-              disabled={!linkable || linking}
-              onClick={openLinked}
-            >
-              {t('git_open_linked')}
-            </OLButton>
-          </>
-        ) : (
-          <OLButton
-            variant="primary"
-            disabled={progress !== null}
-            onClick={() => input.current?.click()}
-          >
-            {t('choose_folder')}
+          )}
+        </OLModalBody>
+        <OLModalFooter>
+          <OLButton variant="secondary" onClick={onHide}>
+            {t('cancel')}
           </OLButton>
-        )}
-      </OLModalFooter>
+          <OLButton
+            type="submit"
+            variant="primary"
+            disabled={opening || !path.trim()}
+          >
+            {t('open_folder')}
+          </OLButton>
+        </OLModalFooter>
+      </form>
     </OLModal>
   )
 }

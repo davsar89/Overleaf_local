@@ -723,21 +723,16 @@ async function initialize(webRouter, privateApiRouter, publicApiRouter) {
     AuthorizationMiddleware.ensureUserCanReadProject,
     FileTreeOrderController.getFileTreeOrder
   )
-  // Desktop: Git sync (GitSyncController) and Show project folder
+  // Desktop: Open folder, Git sync and Show project folder (GitSyncController)
+  webRouter.post(
+    '/project/new/open-folder',
+    AuthenticationController.requireLogin(),
+    GitSyncController.openFolder
+  )
   webRouter.post(
     '/project/new/git-clone',
     AuthenticationController.requireLogin(),
     GitSyncController.clone
-  )
-  webRouter.post(
-    '/project/new/git-folder-info',
-    AuthenticationController.requireLogin(),
-    GitSyncController.folderInfo
-  )
-  webRouter.post(
-    '/project/new/open-git-folder',
-    AuthenticationController.requireLogin(),
-    GitSyncController.openLinked
   )
   webRouter.get(
     '/git/job/:id',

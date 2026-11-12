@@ -49,7 +49,8 @@ const TMP_DIR = Path.join(process.env.OVERLEAF_DESKTOP_PROFILE, 'tmp')
 
 const settings = {
   clsi: {
-    optimiseInDocker: process.env.OPTIMISE_PDF === 'true',
+    // no qpdf --linearize after each compile: it only helps stream a PDF over the web
+    optimiseInDocker: true,
   },
 
   brandPrefix: '',
@@ -173,7 +174,9 @@ const settings = {
     clsiCacheDir: Path.join(DATA_DIR, 'cache'),
     // Where to write the output files to disk after running LaTeX
     outputDir: Path.join(DATA_DIR, 'output'),
-    // Desktop: Git link state per project, and the repositories the app owns (GitSync)
+    // Desktop: each project's folder link (FolderLink), new projects' folders, SSH hosts (GitSync)
+    foldersDir: Path.join(DATA_DIR, 'folders'),
+    projectsDir: process.env.OVERLEAF_DESKTOP_PROJECTS,
     gitSyncDir: Path.join(DATA_DIR, 'git'),
   },
 
@@ -234,6 +237,10 @@ const settings = {
   maxUploadSize: Number.MAX_SAFE_INTEGER,
   projectUploadTimeout: 0, // Uppy: no progress timer, also while the server imports
   compileSizeLimit: '1gb', // clsi: the text of all docs sent to a compile (default 7mb)
+  // clsi: a project's compile folder (aux files, images) is kept 30 days unused, not 2.5: a
+  // compile after a long weekend reruns only what changed (a 36 MB paper: 2.9 s, not 8.2 s)
+  project_cache_length_ms: 30 * 24 * 60 * 60 * 1000,
+  parallelFileDownloads: 8, // clsi: a compile's images and other files copied 8 at a time, not 1
   disableRateLimits: true,
 
   // These credentials are used for authenticating api requests
@@ -301,6 +308,9 @@ const settings = {
         10
       ),
     },
+    // Desktop: no notifications service. Its notices (invites, affiliations, groups) need
+    // other users; with no URL, NotificationsHandler answers an empty list.
+    notifications: { url: '' },
   },
   notifications: undefined,
 

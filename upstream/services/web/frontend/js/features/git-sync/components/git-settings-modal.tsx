@@ -149,16 +149,9 @@ export default function GitSettingsModal({
               <MaterialIcon type="folder" />
               <div className="git-setting-text">
                 <span className="git-setting-title">{t('folder')}</span>
-                {/* the app's own folder: its path is a project id, which says nothing */}
-                {info.owned ? (
-                  <span className="git-muted" title={info.folder}>
-                    {t('git_folder_owned')}
-                  </span>
-                ) : (
-                  <span className="git-path git-path-end" title={info.folder}>
-                    <bdi>{info.folder}</bdi>
-                  </span>
-                )}
+                <span className="git-path git-path-end" title={info.folder}>
+                  <bdi>{info.folder}</bdi>
+                </span>
               </div>
               <div className="git-setting-actions">
                 <OLButton

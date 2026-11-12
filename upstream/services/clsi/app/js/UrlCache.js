@@ -49,9 +49,28 @@ async function createProjectDir(projectId) {
   await fs.promises.mkdir(getProjectDir(projectId), { recursive: true })
 }
 
+// Desktop: a full sync (the first compile after the project is opened again) copies every
+// file again, and the new mtime makes LaTeX redo its conversions, such as epstopdf for each
+// EPS figure. A destination already holding the same bytes is left as it is. Bytes decide,
+// not mtimes: a file renamed onto a figure's path can be older than that figure's
+// conversion. Larger files are copied as before, so memory stays bounded.
+async function copyChanged(src, dest) {
+  const [a, b] = await Promise.all(
+    [src, dest].map(path => fs.promises.stat(path).catch(() => null))
+  )
+  if (a && b && a.size === b.size && a.size <= 64 * 1024 * 1024) {
+    const [x, y] = await Promise.all([
+      fs.promises.readFile(src),
+      fs.promises.readFile(dest),
+    ])
+    if (x.equals(y)) return
+  }
+  await fs.promises.copyFile(src, dest)
+}
+
 async function tryCopyFile(src, dest) {
   try {
-    await fs.promises.copyFile(src, dest)
+    await copyChanged(src, dest)
     return true
   } catch (err) {
     if (err.code === 'ENOENT') return false
@@ -138,7 +157,7 @@ async function downloadUrlToFile(
       status: 'cache-miss',
       path: 'copy',
     })
-    await fs.promises.copyFile(cachePath, destPath)
+    await copyChanged(cachePath, destPath)
     timer.done()
   }
 }
@@ -182,7 +201,7 @@ async function commitConversion(conversionPath, cachePath, destPath) {
     status: 'cache-miss',
     path: 'copy',
   })
-  await fs.promises.copyFile(cachePath, destPath)
+  await copyChanged(cachePath, destPath)
   timer.done()
 }
 
