@@ -322,19 +322,8 @@ if (import.meta.main) {
     }
   })
 
-  loadTcpServer.listen(loadTcpPort, host, function (error) {
-    if (error != null) {
-      throw error
-    }
-    logger.debug(`Load tcp agent listening on load port ${loadTcpPort}`)
-  })
-
-  loadHttpServer.listen(loadHttpPort, host, function (error) {
-    if (error != null) {
-      throw error
-    }
-    logger.debug(`Load http agent listening on load port ${loadHttpPort}`)
-  })
+  // Desktop: no load-balancer agent on ports 3048 and 3049. The one local CLSI has no load
+  // balancer, and start.mjs doesn't check those ports: a program holding one would crash CLSI.
 }
 
 export default app

@@ -211,6 +211,14 @@ function _buildLatexCommand(mainFile, opts = {}) {
     throw new Error(`unknown compiler: ${opts.compiler}`)
   }
 
+  // Desktop: pdfTeX compresses at level 3, not TeX Live's 9: the same pages, a larger PDF, faster
+  // passes when it re-encodes PNGs with an alpha channel (VALIDATION.md, 0.2.4). Only latexmk's
+  // default pdflatex command changes; a latexmkrc's own is kept.
+  command.push(
+    '-e',
+    String.raw`$pdflatex = 'pdflatex %O %P', $pre_tex_code = '\pdfcompresslevel=3\relax ' if $pdflatex eq 'pdflatex %O %S' and $pre_tex_code eq ''`
+  )
+
   // We want to run latexmk on the tex file which we will automatically
   // generate from the Rtex/Rmd/md file.
   mainFile = mainFile.replace(/\.(Rtex|md|Rmd|Rnw)$/, '.tex')

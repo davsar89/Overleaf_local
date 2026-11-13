@@ -1,6 +1,6 @@
 {
   "name": "local-overleaf-desktop",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "Overleaf Community Edition running locally on Windows and Linux",
   "author": "Local Overleaf Desktop contributors",
@@ -17,7 +17,7 @@
     "build:frontend": "node scripts/build-frontend.mjs",
     "pack": "npm run stage && electron-builder --win --dir",
     "dist": "npm run stage && electron-builder --win nsis",
-    "dist:linux": "npm run stage && electron-builder --linux deb"
+    "dist:linux": "npm run stage && USE_HARD_LINKS=true electron-builder --linux deb"
   },
   "devDependencies": {
     "electron": "44.7.0",

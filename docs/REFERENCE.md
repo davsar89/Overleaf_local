@@ -306,6 +306,12 @@ PDF and image tools, scientific classes, graphics and common fonts.
   graphics, BibTeX/Biber, XeTeX and LuaTeX, the recommended fonts, English and Western
   European languages), plus every package in `config/tex-packages.txt`. It doesn't
   download a missing package.
+- **pdfLaTeX compresses the PDF at level 3**, not TeX Live's 9. The compression is lossless:
+  the pages are the same, and the PDF is larger (16% for the test paper). Compiles are faster
+  when PNG figures have an alpha channel, as matplotlib saves them: pdfTeX re-encodes those on
+  every pass. The test paper's compile takes 1.26 s instead of 1.63 s. A document's own
+  `\pdfcompresslevel` wins, and a `latexmkrc` that sets `$pdflatex` keeps its command. A PNG
+  with no transparency, saved without the alpha channel, is copied as it is: faster still.
 - Packages that need outside programs (Python/Pygments, R, Pandoc, Inkscape) aren't
   covered.
 
@@ -495,7 +501,7 @@ the network adapters). It includes the AGU output for the biblatex example (with
 three image files are exported, and compiles it.
 
 **`bash scripts/check-deb.sh`** installs the `.deb` with apt in clean Ubuntu 22.04 and 24.04
-containers and, as a normal user:
+containers, in memory rather than on the disk (Docker needs 12 GB), and, as a normal user:
 
 - runs the HTTP, main-document, folder and Git checks against the installed app, and every
   TeX check from `/opt/Local Overleaf Desktop` (a path with spaces);

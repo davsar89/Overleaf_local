@@ -1,5 +1,64 @@
 # Validation record
 
+## 0.2.4 faster pdfLaTeX passes, from the 0.2.2 review (2026-11-13)
+
+An outside review of 0.2.2's recompile path (`local-overleaf-desktop-0.2.2-review.md` and its
+patches, not committed) was checked against the code. Its claims were measured on the test
+paper with the app's TeX Live 2026 (latexmk 4.88, pdfTeX 1.40.29). The paper has 31 pages,
+BibTeX, 9 PDF and 2 EPS figures, and one 2240x2958 matplotlib PNG whose alpha channel is 255
+throughout.
+
+- **pdfTeX's compression level: applied, at 3.** pdfTeX re-encodes a PNG that has an alpha
+  channel on every pass, at TeX Live's level 9. One pass, as latexmk runs it (7 runs,
+  ±0.01 s):
+
+  | level | pass | PDF |
+  |---|---|---|
+  | 9 | 1.31 s | 1,524,350 bytes |
+  | 6 | 1.01 s | +2.5% |
+  | 3 | 0.91 s | +16% |
+  | 1 (the review's choice) | 0.92 s | +22% |
+
+  - All 31 pages render pixel-identical at levels 3, 6 and 9. The text, the image samples
+    and the SyncTeX file are identical too.
+  - Level 3 was the user's choice. Level 6 would have given 3/4 of the gain for +2.5%.
+  - Through the app, on the dev server, the paper alternated with a copy that its
+    latexmkrc keeps at level 9 (8 rounds each):
+    - a compile with nothing changed (bibtex, one pass) went from 1.63 s to 1.26 s;
+    - a one-word edit that moved `output.aux` (two passes) went from 3.15 s to 2.49 s.
+  - How: `LatexRunner` passes latexmk an `-e` that uses latexmk's own pre-TeX code (`%P`).
+    It acts only when `$pdflatex` is latexmk's default. A latexmkrc that sets its own command
+    keeps it, at level 9; a latexmkrc with other settings gets level 3.
+  - Main-file names compile as before: spaces, `é`, `#`, `&`, `'`, `{}`, `^`, `[]`, `()`.
+    Names with `$`, `~` or `%` fail, as they already did.
+  - Windows has the same latexmk (4.88) and pdfTeX (1.40.29) under MiKTeX. It was not run
+    there.
+- **CLSI's load-balancer agent: removed.** It listened on ports 3048 and 3049, which
+  `start.mjs` doesn't check, so a program holding either one would have crashed CLSI. The one
+  local CLSI has no load balancer.
+- **Not taken:**
+  - Removing the PDF's 0.25 s cross-fade (`pdf.scss`; Electron 44 runs it). The fade overlaps
+    the page drawing, nothing was measured, and it hides a blank flash.
+  - An in-app RGB copy of fully opaque RGBA PNGs. It is a 163-line PNG codec that puts the
+    paper's figure path in the app's settings. In the review's own runs a first conversion
+    took 3–11 s, and a compile stopped during one would still go ahead. Saving the figure
+    without its alpha channel does more: a pass takes 0.71 s at level 6 or 9 (CPU time), and
+    the image samples are identical. That is the author's file, so the app leaves it.
+  - Range requests for the PDF: nothing measured, and the PDF comes over loopback.
+  - The review's list of things not worth changing (keep `-g`, no cap on passes, the same
+    debounce, SyncTeX) agrees with earlier findings.
+  - Its remark that Windows runs MiKTeX, not the brief's TeX Live, is right (`start.mjs`). It
+    changes nothing here: MiKTeX has the same latexmk and pdfTeX, as noted above.
+- **Checks**, on a dev server beside the installed app:
+  - `npm test`: 126 pass, 1 skip.
+  - `check.mjs`: all 23 steps, including the new `pdf-compression`. A document reports
+    level 3, and level 9 with a latexmkrc of its own.
+  - `check-main-document.mjs`, `check-folder.mjs`, `check-copernicus.mjs` (34) and the editor
+    check (39) pass.
+  - Mutations: without the guard, the latexmkrc case fails (3, not 9). Without the `-e`, the
+    default case fails (9, not 3).
+  - The dev server's CLSI no longer listens on 3048 or 3049.
+
 ## 0.2.3 Open folder: one project per folder (2026-11-13)
 
 Picking the paper's folder with New project > Existing folder had made a second project of

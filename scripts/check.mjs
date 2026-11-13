@@ -136,6 +136,15 @@ for(const [name,title] of [['My_paper & 50% #1 {x} ~^ $','My\\_paper \\& 50\\% \
  assert(( await fileOf(project,'main.tex')).includes(`\\title{${title}}`),name)
  const c=await compile(project);assert.equal(c.status,'success',`${name}: ${JSON.stringify(c)}`)
 }
+// pdfTeX compresses at level 3, not 9 (LatexRunner): a document reports the level it ran at. A
+// latexmkrc that sets its own pdflatex command keeps it, and with it pdfTeX's 9.
+const levelDoc='\\documentclass{article}\\begin{document}x\\typeout{compress level \\the\\pdfcompresslevel}\\end{document}\n'
+async function compressLevel(files){
+ const c=await compile(await importZip('Compression',files));assert.equal(c.status,'success',JSON.stringify(c))
+ return (await (await request(c.outputFiles.find(file=>file.path==='output.log').url)).text()).match(/^compress level (\d+)$/m)?.[1]
+}
+assert.equal(await compressLevel({'main.tex':levelDoc}),'3')
+assert.equal(await compressLevel({'main.tex':levelDoc,latexmkrc:"$pdflatex = 'pdflatex -file-line-error %O %S';\n"}),'9')
 // No upload size limit: 120 MB (over web's and history-v1's former 50 MB) into a folder, back byte for
 // byte, and a compile with it present (clsi copies it). A file with a folder path lands in that folder
 // (Windows built the path with \, so the upload failed).
@@ -193,5 +202,5 @@ assert.match(await nameOf(await importZip('Tab check',{'main.tex':'\\documentcla
 const colon=await importZip('Colon check',{'main.tex':'\\documentclass{article}\n\\begin{document}x\\end{document}\n','notes/draft: v2.tex':'Cleaned.\n'}) // not first: archiver drops a leading "word:" as a drive
 assert((await paths(colon)).includes('/notes/draft_ v2.tex'));assert.equal((await compile(colon)).status,'success')
 assert.equal((await request(`/project/${colon}/doc`,{method:'POST',headers:json,body:JSON.stringify({name:'a:b.tex'})})).status,400)
-const result={url:base,projectId:id,pdfBytes:bytes.length,zipBytes:zipBytes.length,passed:['no-login','redirects','csrf','origin','zip-import','nested-file-compile','pdf-download','zip-export','history','synctex','wordcount','latexindent','journal-template','safe-title','no-size-limit','folder-upload','subfolder-compile','open-folder','make-a-copy','folder-delete-history','stop','zip-names']}
+const result={url:base,projectId:id,pdfBytes:bytes.length,zipBytes:zipBytes.length,passed:['no-login','redirects','csrf','origin','zip-import','nested-file-compile','pdf-download','zip-export','history','synctex','wordcount','latexindent','journal-template','safe-title','pdf-compression','no-size-limit','folder-upload','subfolder-compile','open-folder','make-a-copy','folder-delete-history','stop','zip-names']}
 fs.writeFileSync(path.join(output,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result))

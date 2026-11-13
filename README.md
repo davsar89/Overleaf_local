@@ -34,7 +34,7 @@ Remaining conversion limits and manual workarounds: [REMAINING-LIMITATIONS.md](R
 ### Ubuntu 22.04 and newer (x64)
 
 ```bash
-sudo apt install ./local-overleaf-desktop_0.2.3_amd64.deb
+sudo apt install ./local-overleaf-desktop_0.2.4_amd64.deb
 ```
 
 Then open **Local Overleaf Desktop** from the applications menu, or run
@@ -217,7 +217,7 @@ The checks use `http://localhost:8784`; when the server reports another port, se
 |---|---|
 | `npm test` | unit tests: paths, template converter, PU estimator, Git runner, installer guards |
 | `node scripts/check-copernicus.mjs` | GMD/ACP conversions, offline compilation, support files and History/revert |
-| `npm run check` | through HTTP: imports, compiling, PDF, ZIP, history, SyncTeX, AGU switch, file rules |
+| `npm run check` | through HTTP: imports, compiling, PDF and its compression level, ZIP, history, SyncTeX, AGU switch, file rules |
 | `node scripts/check-folder.mjs` | the project's folder: edits both ways, merges, renames, compile output, Open folder |
 | `npx electron scripts/check-editor-ui.mjs` | the editor with real mouse and keyboard; saves screenshots (Ubuntu: under `xvfb-run -a -s "-screen 0 1700x1200x24"`, as the window is 1600 px wide) |
 | `node scripts/check-git.mjs` | Git sync in the project's folder, on local repositories |

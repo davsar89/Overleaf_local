@@ -13,19 +13,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1 # Git Bash on Windows would rewrite the /opt paths below
-dist="$(pwd -W 2>/dev/null || pwd)/dist" # Docker Desktop wants C:/... for a mount
+mounts=(-v "$(pwd -W 2>/dev/null || pwd)/dist:/dist:ro") # Docker Desktop wants C:/... for a mount
+[ -z "${OVERLEAF_BASELINE_DEB:-}" ] || mounts+=(-v "$(cd "$(dirname "$OVERLEAF_BASELINE_DEB")" && (pwd -W 2>/dev/null || pwd))/$(basename "$OVERLEAF_BASELINE_DEB"):/tmp/baseline.deb:ro")
 deb=$(basename "$(ls dist/local-overleaf-desktop_*_amd64.deb | tail -1)")
 images=("$@"); [ ${#images[@]} -gt 0 ] || images=(ubuntu:22.04 ubuntu:24.04)
 for image in "${images[@]}"; do
   name=overleaf-desktop-deb-check-${image//[:.]/-}
   docker rm -f "$name" >/dev/null 2>&1 || true
-  # seccomp=unconfined lets Chromium's sandbox create its namespaces, as on a desktop.
-  docker run -d --name "$name" --security-opt seccomp=unconfined -v "$dist:/dist:ro" "$image" sleep infinity >/dev/null
-  if [ -n "${OVERLEAF_BASELINE_DEB:-}" ]; then
-    docker cp "$OVERLEAF_BASELINE_DEB" "$name:/tmp/baseline.deb"
-  fi
+  # seccomp=unconfined lets Chromium's sandbox create its namespaces, as on a desktop. The app's
+  # installs, the repacked update and the test user's files stay in memory (at most 12 GB, about
+  # 9 GB at the peak): four 3 GB installs and a repack per image, written to the disk, stalled
+  # the desktop's own writes for seconds. Nor need dpkg sync each file in a throwaway system
+  # (those syncs once kept a new terminal from opening for 20 s). Two CPUs: a container's share
+  # is otherwise that of the user's whole session. The check reads at idle disk priority.
+  docker run -d --name "$name" --memory 12g --memory-swap 12g --cpus 2 --tmpfs /opt:exec,suid --tmpfs /tmp:exec --tmpfs /home:exec --security-opt seccomp=unconfined "${mounts[@]}" "$image" sleep infinity >/dev/null
+  docker exec "$name" sh -c 'echo force-unsafe-io >/etc/dpkg/dpkg.cfg.d/unsafe-io'
   echo "== $image: $deb"
-  docker exec -i -e deb="/dist/$deb" "$name" bash -s <<'EOF'
+  docker exec -i -e deb="/dist/$deb" "$name" ionice -c 3 bash -s <<'EOF'
 set -euo pipefail
 server='/opt/Local Overleaf Desktop/resources/server'
 node="$server/runtime/node/node-v24.20.0-linux-x64/bin/node"
@@ -72,7 +76,7 @@ echo 'local-overleaf-desktop local-overleaf-desktop/overwrite boolean true' | de
 dpkg -i "$deb" >/dev/null && echo 'same version: overwritten once confirmed'
 # An update: this package with a higher version installs without being asked to confirm.
 dpkg-deb -R "$deb" /tmp/next && sed -i 's/^Version: .*/&.1/' /tmp/next/DEBIAN/control && dpkg-deb -Znone -b /tmp/next /tmp/next.deb >/dev/null && rm -rf /tmp/next
-dpkg -i /tmp/next.deb >/dev/null && echo "updated to $(dpkg-query -W -f='${Version}' local-overleaf-desktop)"
+dpkg -i /tmp/next.deb >/dev/null && rm /tmp/next.deb && echo "updated to $(dpkg-query -W -f='${Version}' local-overleaf-desktop)"
 start
 user "$node" -e "fetch('http://localhost:8784/project/$project').then(r=>{console.log('project from before the update: HTTP '+r.status);process.exit(r.status===200?0:1)})"
 if dpkg -i "$deb" >/tmp/running.log 2>&1; then echo 'replaced while running'; exit 1; fi
@@ -87,9 +91,9 @@ user xvfb-run -a -s '-screen 0 1450x980x24' local-overleaf-desktop >/tmp/electro
 log=/home/tester/.local/share/LocalOverleafDesktop/logs/desktop.log
 for i in $(seq 300); do grep -q 'Loaded http://localhost:8784/project' "$log" 2>/dev/null && break; sleep 1; done
 sleep 5; grep 'Loaded http' "$log" | tail -1 || { tail -20 /tmp/electron.log; exit 1; }
-DISPLAY=$(ls /tmp/.X11-unix | sed 's/^X/:/' | head -1) XAUTHORITY=$(ls /tmp/xvfb-run.*/Xauthority | head -1) import -window root /tmp/window.png
+DISPLAY=$(ls /tmp/.X11-unix | sed 's/^X/:/' | head -1) XAUTHORITY=$(ls /tmp/xvfb-run.*/Xauthority | head -1) import -window root /window.png # outside the in-memory folders, which docker cp doesn't see
 EOF
-  docker cp "$name:/tmp/window.png" "dist/deb-window-${image//[:.]/-}.png"
+  docker cp "$name:/window.png" "dist/deb-window-${image//[:.]/-}.png"
   docker rm -f "$name" >/dev/null
   echo "== $image: passed (dist/deb-window-${image//[:.]/-}.png)"
 done
