@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {fileTreeOrder,pickRootDoc,references,resolveReference} from '../upstream/services/web/app/src/Features/Project/TexStructure.mjs'
+import {fileTreeOrder,pickRootDoc,rankRootDocs,references,resolveReference} from '../upstream/services/web/app/src/Features/Project/TexStructure.mjs'
 
 const paper=String.raw`\documentclass{article}
 \usepackage{graphicx}
@@ -47,6 +47,13 @@ test('a response letter next to the paper, latexmk defaults, standalone-only, ne
   assert.equal(pickRootDoc(files({'paper_v2.tex':formula,'a.tex':formula})),'paper_v2.tex')
   assert.equal(pickRootDoc(files({'discovery.tex':formula,'zz.tex':formula})),'discovery.tex')
   assert.equal(pickRootDoc(files({'cover-letter.tex':formula,'zz.tex':formula})),'zz.tex')
+})
+
+test('the main document candidates (Open folder asks when there are several): the papers, likeliest first', () => {
+  const folder={'paper_gmd.tex':paper,'paper_arxiv.tex':paper.replace('\\input{sections/intro}',''),'sections/intro.tex':formula,'fig.tex':formula.replace('article','standalone')}
+  assert.deepEqual(rankRootDocs(files(folder)),['paper_gmd.tex','paper_arxiv.tex']) // not the file included, nor the figure
+  assert.deepEqual(rankRootDocs(files({...folder,'.latexmkrc':"@default_files = ('paper_arxiv.tex');"})),['paper_arxiv.tex'])
+  assert.deepEqual(rankRootDocs(files({'notes.tex':'Just text.'})),[])
 })
 
 test('references come out in reading order and resolve like LaTeX', () => {

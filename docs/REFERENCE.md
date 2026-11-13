@@ -38,9 +38,18 @@ together, and what each check covers.
 - Every project is a folder on disk, kept equal to the project both ways. A project gets one
   in `Documents/Local Overleaf` (named after it, numbered when taken) the first time it
   opens; development profiles use `.dev-profile/projects`.
-- **New project > Existing folder** makes a folder a project, named after it, without
-  copying it. The folder needs a `.tex` file. A folder inside another project's folder (or
-  holding one) is refused; opening a project's folder again opens that project.
+- **Open folder** (beside New project) opens the project that uses a folder, or whose folder
+  holds it; a folder holding a project's folder is refused, so a folder never has two
+  projects. For a folder no project uses it asks: a new project, named after the folder,
+  without copying it (the folder needs a `.tex` file), or an existing project (one named
+  like the folder is preselected), which then takes the folder. A folder of files becomes
+  that project's content: the project follows it, keeping its docs' ids; files only the
+  project had leave it (History keeps them); nothing is written into the folder. An empty
+  folder gets the project's files. The project's old folder stays where it was.
+  **New project > Existing folder** does the same without the choice of project. Both open
+  the system's folder chooser at once, and a new project of a folder with several full
+  documents (`paper_gmd.tex`, `paper_arxiv.tex`) asks which is the main document, with the
+  likeliest preselected.
 - The project holds the files LaTeX uses: text files the editor opens (`.tex .bib .cls .sty
   .bst .txt .md .py .m` …), images (`.pdf .png .jpg .eps .svg` …), fonts, and data tables
   (`.csv .dat .tsv .pgf`). Not the main document's PDF, dot folders, `.git*` files, build
@@ -50,7 +59,7 @@ together, and what each check covers.
   most while typing). A save in the folder reaches the open editor in about 0.5 s, with no
   "changed externally" popup. A compile first takes in a save just made in the folder; it
   doesn't wait for the file to receive the editor's edits, which the project already has.
-  Measured on a 336-file paper in the window: typing to file 0.8–0.9 s.
+  Measured on a 336-file paper in the window: typing to file 0.8–1.0 s.
 - When both sides changed a file, the disk wins; for a text file, the editor's edits are
   kept except on the lines the disk's save changed and the lines next to them
   (`git merge-file`; without Git the disk's text is taken whole). A save of an older copy,
@@ -60,15 +69,19 @@ together, and what each check covers.
 - A rename, on either side, keeps the document (its history and open tab). Adds and deletes
   follow both ways. A file keeps its encoding (UTF-8, Latin-1) and line endings (CRLF) when
   the editor writes it.
-- Each compile writes `<main>.pdf` and `<main>.log` next to the main document (through a
-  temporary file, so a PDF viewer never reads half a file).
+- Each compile writes `<main>.pdf` and `<main>.log` next to the main document.
 - Safety: a run that would empty one side (a folder swapped or a drive unplugged) is refused
   and logged. A project whose folder is gone gets it written again from the project when it
   opens, if the folder's parent is there. A save that lands while a run writes is never
-  overwritten: the file's size and time are checked first.
+  overwritten: the file's size and time are checked first. A file is written whole (a
+  temporary file beside it, renamed onto it), so a crash or a program reading it (a PDF
+  viewer, an agent) never sees half a file; a read-only file is left alone. A file or folder
+  that can't be read keeps what the project last had from it. A run that couldn't do all
+  of this tries again 1, 2, 4 … 30 s later. On Linux each folder is watched on its own:
+  Node's watcher of a whole tree loses a file once a save replaces it, as many editors save.
 - Quitting writes the editors' last edits to their folders before the services stop.
 - Deleting a project keeps its folder; renaming one keeps the folder's name. To move a
-  project's folder, open it at its new place with **Existing folder** (a new project).
+  project's folder, move it, then **Open folder** at its new place and pick the project.
 
 **The main document** (the one **Recompile** compiles)
 
@@ -320,6 +333,10 @@ PDF and image tools, scientific classes, graphics and common fonts.
   starts with them too, unless the list of migrations changed: then after the migrations.
   Overleaf's notifications service doesn't run, as its notices (invites, affiliations,
   groups) need other users.
+- Redis fsyncs its log once a second, in the background: a power cut or a system crash can
+  lose the last 1–2 s of edits it holds. Fsyncing each write froze the editor for seconds
+  while the disk was busy. The Node services run with a 4 MB young generation
+  (`--max-semi-space-size=4`), which takes their memory from 1.4 to 0.9 GB.
 - A compile copies only the images and other files whose bytes changed into its compile
   folder, so LaTeX doesn't convert unchanged figures again (epstopdf) after the project is
   reopened. It skips the qpdf pass that prepares a PDF for streaming over the web.
@@ -347,8 +364,10 @@ PDF and image tools, scientific classes, graphics and common fonts.
     the TeX check.
 - **Patches.** `scripts/patch-upstream.mjs` records the compatibility edits. The unused
   `mmmagic` addon is removed; file types are detected with `file-type`.
-- **Frontend.** `npm run build:frontend` also regenerates the precompiled page templates,
-  which production mode loads without comparing them to their `.pug` sources.
+- **Frontend.** `npm run build:frontend` is webpack's production build (React's production
+  code, minified, no source maps); the watcher (`start.mjs --watch`) keeps the development
+  build. It also regenerates the precompiled page templates, which production mode loads
+  without comparing them to their `.pug` sources.
 - **Staging.** `scripts/stage.mjs` selects what the app needs at run time, leaving out test
   profiles, logs, build caches and repository tokens.
 - **Packaging.** electron-builder makes a per-user NSIS installer (no signing
@@ -425,9 +444,16 @@ downloads).
 would, with an editor client over the WebSocket: what the project holds; a save reaching
 the open document with no popup, typing reaching the file (with the delays); edits at once
 on both sides merged, overlapping ones settled for the disk; 40 keystrokes during a save,
-none lost; renames keeping the document both ways; adds and deletes; CRLF kept; a compile
-taking a save just made and writing `main.pdf` and `main.log`; an emptied folder refused; a
-deleted folder written again and watched.
+none lost; renames keeping the document both ways; adds and deletes; CRLF kept; a
+read-only file left alone and written once it can be, keeping its mode; an unreadable
+folder kept in the project; a folder replaced by a copy followed; a compile taking a save
+just made and writing `main.pdf` and `main.log`; an emptied folder refused; a deleted folder
+written again and watched; Open folder: a folder inside the project opens it and one holding
+it is refused, a folder no project uses makes none until asked (and lists its main-document
+candidates), the project taking an edited copy follows it (same doc ids, nothing written into
+the copy, a later save seen), an empty folder taken gets the project's files, a new project of
+two papers gets the main document chosen, and a folder another project uses, or with files but
+no `.tex`, is refused.
 
 **`npx electron scripts/check-editor-ui.mjs`** drives a window with real mouse and keyboard
 (on Ubuntu, under `xvfb-run -a -s "-screen 0 1700x1200x24"` to keep it off screen; the window
@@ -442,7 +468,10 @@ is 1600 px wide, and xvfb-run's default 1280 px screen squeezes it):
   **Set as main document**;
 - the Tools menu: an AGU switch opening `main_agu.tex` as the new main document, and the
   PU estimate;
-- **Existing folder** through its path field; the file list's Auto and Name order;
+- **Existing folder** and **Open folder** with the system's folder chooser answered by the
+  check: a project's folder opens it; a folder no project uses asks, with the project named
+  like it preselected, which then takes it; a folder of two papers asks for the main
+  document; the file list's Auto and Name order;
 - Git: clone, Sync with Enter, new commits asking on opening and before an edit, Git
   settings, a Git folder opened with Git sync on;
 - **Insert figure** saving "50% growth.png" as "50_ growth.png";
@@ -497,8 +526,8 @@ node scripts/check-lifecycle.mjs SERVER_ROOT PROFILE stop-cli 1
 restores it), checks the network error, installs the deliberately left-out `tikzducks`,
 then compiles offline.
 
-**Timing.** Version 0.2.1 on the Ubuntu development computer (three launches): ready in
-4.5–4.7 s; a fresh profile's first launch 9.4 s, with its migrations. Version 0.1.1 (five
+**Timing.** Version 0.2.2 on the Ubuntu development computer (three launches): ready in
+4.05–4.10 s; a fresh profile's first launch 9.5 s, with its migrations. Version 0.1.1 (five
 launches each): median HTTP readiness 18.2 s, idle shutdown 1.06 s; a fresh profile's first
 launch, with the TeX copy and font cache, 59 s. See [VALIDATION.md](../VALIDATION.md) for the limits of these
 measurements.

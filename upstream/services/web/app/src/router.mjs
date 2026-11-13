@@ -730,6 +730,11 @@ async function initialize(webRouter, privateApiRouter, publicApiRouter) {
     GitSyncController.openFolder
   )
   webRouter.post(
+    '/project/:Project_id/use-folder',
+    AuthorizationMiddleware.ensureUserCanAdminProject,
+    GitSyncController.useFolder
+  )
+  webRouter.post(
     '/project/new/git-clone',
     AuthenticationController.requireLogin(),
     GitSyncController.clone

@@ -131,6 +131,8 @@ export default class DocumentCompiler {
 
     const root = this.getRootDocInfo()
     if (!root.rootDocId || !root.rootResourcePath || this.signal.aborted) return
+    // Desktop: this compile takes the place of an auto-compile still waiting
+    this.debouncedAutoCompile.cancel()
     if (this.compilingRef.current) {
       this.pendingCompile = options
       return

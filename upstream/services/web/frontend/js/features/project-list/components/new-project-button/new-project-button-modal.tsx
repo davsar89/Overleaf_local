@@ -17,6 +17,7 @@ export type NewProjectButtonModalVariant =
   | 'example_project'
   | 'upload_project'
   | 'upload_folder'
+  | 'open_folder'
   | 'import_from_git'
   | 'import_from_github'
   | 'import_docx'
@@ -65,9 +66,14 @@ function NewProjectButtonModal({
         </Suspense>
       )
     case 'upload_folder':
+    case 'open_folder':
       return (
         <Suspense fallback={<FullSizeLoadingSpinner delay={500} />}>
-          <UploadFolderModal onHide={onHide} openProject={openProject} />
+          <UploadFolderModal
+            create={modal === 'upload_folder'}
+            onHide={onHide}
+            openProject={openProject}
+          />
         </Suspense>
       )
     case 'import_from_git':

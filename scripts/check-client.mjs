@@ -12,7 +12,8 @@ createRequire(import.meta.url)(path.join(root,'upstream/.pnp.cjs')).setup()
 const {MongoClient,ObjectId}=createRequire(path.join(root,'upstream/services/web/package.json'))('mongodb')
 const realtime=createRequire(path.join(root,'upstream/services/real-time/package.json'))
 const io=realtime('socket.io-client'),WebSocket=createRequire(realtime.resolve('socket.io-client'))('ws')
-const host=JSON.parse(fs.readFileSync(path.join(root,'config/runtime.json'))).host // the services' address
+// the services' address: start.mjs --dev's beside an installed app (OVERLEAF_INTERNAL_HOST)
+const host=process.env.OVERLEAF_INTERNAL_HOST||JSON.parse(fs.readFileSync(path.join(root,'config/runtime.json'))).host
 export const mongo=new MongoClient(`mongodb://${host}:27017/sharelatex?directConnection=true`);const db=mongo.db()
 const cookies=new Map(),cookie=()=>[...cookies].map(([k,v])=>`${k}=${v}`).join('; ')
 export async function request(url,options={}){

@@ -105,7 +105,9 @@ function launch(name,exe,args,extra={}) {
 function nodeService(name,entry,extra={}) {
   const out=fs.openSync(path.join(logdir,`${name}.log`),'a')
   const inspector=process.env.OVERLEAF_INSPECT===name?['--inspect=127.0.0.1:9230']:[]
-  const child=launch(name,binary('node'),[...inspector,...nodeFlags,'--import',pathToFileURL(path.join(root,'scripts/service.mjs')).href,path.join(upstream,entry)],{env:{...env,OVERLEAF_DESKTOP_SERVICE:name,...extra},stdio:['ignore',out,out,'ipc']})
+  // A 4 MB young generation (V8 grows it to 16 MB): the nine services' memory (PSS) after start
+  // 1.37 -> 0.92 GB, after compiles 1.57 -> 1.01 GB, with start and compile times unchanged.
+  const child=launch(name,binary('node'),[...inspector,'--max-semi-space-size=4',...nodeFlags,'--import',pathToFileURL(path.join(root,'scripts/service.mjs')).href,path.join(upstream,entry)],{env:{...env,OVERLEAF_DESKTOP_SERVICE:name,...extra},stdio:['ignore',out,out,'ipc']})
   fs.closeSync(out)
   return child
 }
@@ -207,7 +209,9 @@ try {
   const list=fs.readdirSync(migrations).filter(name=>/^\d+_.+\.mjs$/.test(name)).join('\n')
   const migrate=!fs.existsSync(applied)||fs.readFileSync(applied,'utf8')!==list
   launch('mongo',binary('mongo'),['--bind_ip',host,'--port','27017','--dbpath',path.join(profile,'mongo'),'--replSet','overleaf'])
-  launch('redis',binary('redis'),['--bind',host,'--port','6379','--dir',forward(path.join(profile,'redis')),'--appendonly','yes','--appendfsync','always'])
+  // Redis fsyncs its log once a second, in the background: fsyncing each write froze the editor
+  // for seconds while the disk was busy (13 s measured); a power cut may lose the last 1-2 s.
+  launch('redis',binary('redis'),['--bind',host,'--port','6379','--dir',forward(path.join(profile,'redis')),'--appendonly','yes','--appendfsync','everysec'])
   // The services start with the databases, as their clients wait for Mongo and Redis; web too,
   // unless the database must be migrated first.
   const web=()=>nodeService('web','services/web/app.mjs',{ENABLED_SERVICES:'web,api',WEB_PORT:String(runtime.webPort)})

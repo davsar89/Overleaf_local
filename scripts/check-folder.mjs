@@ -2,8 +2,11 @@
 // another editor or an AI agent would, and an editor client types over the WebSocket as the
 // browser does. Checks what the project holds; a save on disk reaching the open doc with no popup;
 // typing reaching the file; both at once (merged, overlapping parts: the disk's); keystrokes during
-// a save; renames keeping the doc; adds and deletes both ways; line endings kept; the compile's PDF
-// and log next to the main document; an emptied folder refused; a deleted folder written again.
+// a save; renames keeping the doc; adds and deletes both ways; line endings kept; a read-only file
+// written once it can be, with no other change; an unreadable folder kept in the project; a
+// folder replaced by a copy followed; the compile's PDF and log next to the main document; an
+// emptied folder refused; a deleted folder written again; Open folder on a folder no project
+// uses, the project taking a folder of files or an empty one, the main document chosen.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -24,9 +27,10 @@ try{
   assert.deepEqual(await paths(p),['fig.png','main.tex','notes.txt','refs.bib','sec/intro.tex','table.csv'])
   assert.equal((await entity(p,'main.tex')).id,(await entity(p,'main.tex')).rootDoc)
   assert.equal((await ok('/project/new/open-folder',{path:folder+path.sep})).projectId,p)
-  assert.equal((await job('/project/new/open-folder',{path:path.join(folder,'sec')})).error.key,'folder_overlaps_project')
+  assert.equal((await ok('/project/new/open-folder',{path:path.join(folder,'sec'),create:false})).projectId,p)
+  assert.equal((await job('/project/new/open-folder',{path:work})).error.key,'folder_overlaps_project')
   assert.equal((await job('/project/new/open-folder',{path:path.join(work,'none')})).error.key,'folder_not_found')
-  pass('a folder opens as a project of the files LaTeX uses (not data, build or hidden files); again: the same project; a folder inside it is refused')
+  pass('a folder opens as a project of the files LaTeX uses (not data, build or hidden files); again, or a folder inside it: the same project; a folder holding it is refused')
 
   // ---- a save on disk and typing in the editor ----
   const app=await editor(p),main=(await entity(p,'main.tex')).id
@@ -90,6 +94,32 @@ try{
   await until(()=>file('notes.txt')==='Typed.\r\nNotes.\r\nWindows line endings.\r\n','the edit in notes.txt with its line endings',8000)
   pass('a file keeps its Windows line endings when the editor writes it')
 
+  // ---- a file that can't be written, a folder that can't be read or is replaced ----
+  const notesFile=path.join(folder,'notes.txt')
+  fs.chmodSync(notesFile,0o444)
+  await app.type(notes,[{p:0,i:'Read-only.\n'}])
+  await sleep(2000);assert(!file('notes.txt').includes('Read-only.'),file('notes.txt'))
+  fs.chmodSync(notesFile,0o640) // nothing else changes: the folder sync tries again by itself
+  await until(()=>file('notes.txt').startsWith('Read-only.\r\nTyped.\r\n'),'the write once notes.txt is writable',15000)
+  if(process.platform!=='win32')assert.equal(fs.statSync(notesFile).mode&0o777,0o640) // replaced whole, mode kept
+  pass('a read-only file is left alone, and written once it can be, keeping its mode')
+  const sec=path.join(folder,'sec')
+  if(process.platform!=='win32'){ // Windows has no unreadable folders by mode
+    fs.chmodSync(sec,0)
+    await app.type(main,[{p:0,i:'% sec unreadable\n'}])
+    await until(()=>file('main.tex').startsWith('% sec unreadable\n'),'the typing in main.tex while sec/ is unreadable')
+    await sleep(1500);const kept=await paths(p)
+    assert(kept.includes('sec/intro.tex')&&kept.includes('sec/new.tex'),kept.join())
+    fs.chmodSync(sec,0o755)
+    fs.writeFileSync(path.join(sec,'new.tex'),'New section, saved again.\n')
+    await until(async()=>(await docText(p,'sec/new.tex'))==='New section, saved again.\n','the save in sec/ once readable')
+    pass('an unreadable folder keeps its files in the project, and is followed again once readable')
+  }
+  fs.renameSync(sec,path.join(work,'sec'));fs.cpSync(path.join(work,'sec'),sec,{recursive:true})
+  await sleep(1500);fs.writeFileSync(path.join(sec,'new.tex'),'New section, in the copy.\n')
+  await until(async()=>(await docText(p,'sec/new.tex'))==='New section, in the copy.\n','the save in the copy of sec/')
+  pass('a folder replaced by a copy is followed in its place')
+
   // ---- compile ----
   fs.writeFileSync(path.join(folder,'main.tex'),file('main.tex').replace('\\includegraphics{fig}','\\includegraphics{fig2}'))
   const compiled=await (await post(`/project/${p}/compile`,{})).json() // compiles the save just made
@@ -115,6 +145,43 @@ try{
   await until(async()=>(await docText(p,'main.tex'))===text+'% after\n','a save in the folder written again')
   again.close()
   pass('a deleted folder is written again from the project when it opens, and watched again')
+
+  // ---- Open folder: a folder no project uses; the project taking a folder ----
+  // each file of a folder and its bytes
+  const listing=dir=>Object.fromEntries(fs.readdirSync(dir,{recursive:true}).filter(name=>fs.statSync(path.join(dir,name)).isFile())
+    .map(name=>[name.split(path.sep).join('/'),fs.readFileSync(path.join(dir,name),'base64')]))
+  const projects=()=>mongo.db().collection('projects').countDocuments()
+  const moved=path.join(work,'Moved'),count=await projects()
+  fs.cpSync(folder,moved,{recursive:true})
+  fs.appendFileSync(path.join(moved,'main.tex'),'% moved\n');fs.rmSync(path.join(moved,'appendix.tex'));write(moved,{'sec/moved.tex':'Moved.\n'})
+  assert.deepEqual(await ok('/project/new/open-folder',{path:moved,create:false}),{projectId:null,mains:['main.tex']})
+  assert.equal(await projects(),count)
+  const before=listing(moved),mainId=(await entity(p,'main.tex')).id
+  assert.equal((await ok(`/project/${p}/use-folder`,{path:moved})).projectId,p)
+  const now=await paths(p)
+  assert(now.includes('sec/moved.tex')&&!now.includes('appendix.tex'),now.join())
+  assert.equal((await entity(p,'main.tex')).id,mainId)
+  assert.equal(await docText(p,'main.tex'),fs.readFileSync(path.join(moved,'main.tex'),'utf8'))
+  assert.deepEqual(listing(moved),before) // nothing written into it
+  // once the runs the take's own changes started are over, only a watcher sees the save
+  await sleep(1500);fs.writeFileSync(path.join(moved,'refs.bib'),'@book{y}\n')
+  await until(async()=>await entity(p,'refs.bib')&&(await docText(p,'refs.bib'))==='@book{y}\n','a save in the folder taken')
+  pass('Open folder: a folder no project uses makes none until asked; a project taking a folder of files follows it (same doc ids), writes nothing into it and watches it')
+  const empty=path.join(work,'Empty');fs.mkdirSync(empty)
+  await ok(`/project/${p}/use-folder`,{path:empty})
+  assert.deepEqual(Object.keys(listing(empty)).sort(),await paths(p))
+  assert.equal(fs.readFileSync(path.join(empty,'main.tex'),'utf8'),await docText(p,'main.tex'))
+  // a folder with two papers: the dialog lists both; the new project's main document is the one chosen
+  const other=path.join(work,'Other'),paper=journal=>`\\documentclass{article}\n\\title{For ${journal}}\n\\begin{document}\n\\maketitle\n\\end{document}\n`
+  write(other,{'paper_gmd.tex':paper('GMD'),'paper_arxiv.tex':paper('arXiv')})
+  const {mains}=await ok('/project/new/open-folder',{path:other,create:false})
+  assert.deepEqual([...mains].sort(),['paper_arxiv.tex','paper_gmd.tex'])
+  const {projectId:q}=await ok('/project/new/open-folder',{path:other,main:mains[1]})
+  assert.equal((await entity(q,mains[1])).id,(await entity(q,mains[1])).rootDoc)
+  assert.equal((await job(`/project/${p}/use-folder`,{path:other})).error.key,'folder_overlaps_project')
+  write(path.join(work,'Figures'),{'a.png':png})
+  assert.equal((await job(`/project/${p}/use-folder`,{path:path.join(work,'Figures')})).error.key,'folder_has_no_tex_file')
+  pass('a project taking an empty folder writes its files there; a new project of two papers has the main document chosen; a folder another project uses, or with files but no .tex, is refused')
   console.log('All folder checks passed')
   fs.rmSync(work,{recursive:true,force:true}) // kept after a failure, to look at
 }finally{await mongo.close()}

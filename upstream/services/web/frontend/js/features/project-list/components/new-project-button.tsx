@@ -24,6 +24,7 @@ import { useFeatureFlag } from '@/shared/context/split-test-context'
 import { useProjectListContext } from '@/features/project-list/context/project-list-context'
 import { NestableDropdownContextProvider } from '@/shared/context/nestable-dropdown-context'
 import { NestedMenuBarDropdown } from '@/shared/components/menu-bar/menu-bar-dropdown'
+import OLButton from '@/shared/components/ol/ol-button'
 
 type SendTrackingEvent = {
   dropdownMenu: string
@@ -174,174 +175,180 @@ function NewProjectButton({
 
   return (
     <>
-      <OLDropdown
-        align={align}
-        className={classnames('new-project-dropdown', className)}
-        onSelect={handleMainButtonClick}
-        onToggle={nextShow => {
-          if (nextShow) sendProjectListMB('new-project-expand', undefined)
-        }}
-      >
-        <OLDropdownToggle
-          id={id}
-          className="new-project-button"
-          variant="primary"
+      <div className="d-flex gap-2">
+        {/* Desktop: opens the project a folder belongs to, or asks (upload-folder-modal) */}
+        <OLButton variant="secondary" onClick={() => setModal('open_folder')}>
+          {t('open_folder')}
+        </OLButton>
+        <OLDropdown
+          align={align}
+          className={classnames('new-project-dropdown', className)}
+          onSelect={handleMainButtonClick}
+          onToggle={nextShow => {
+            if (nextShow) sendProjectListMB('new-project-expand', undefined)
+          }}
         >
-          {buttonText || t('new_project')}
-        </OLDropdownToggle>
-        <OLDropdownMenu>
-          <NestableDropdownContextProvider id={id}>
-            <li role="none">
-              <OLDropdownItem
-                onClick={e =>
-                  handleModalMenuClick(e, {
-                    modalVariant: 'blank_project',
-                    dropdownMenuEvent: 'blank-project',
-                  })
-                }
-              >
-                {t('blank_project')}
-              </OLDropdownItem>
-            </li>
-            <OLDropdownDivider />
-            <OLDropdownHeader aria-hidden="true">
-              {t('import')}
-            </OLDropdownHeader>
-            <li role="none">
-              <OLDropdownItem
-                onClick={e =>
-                  handleModalMenuClick(e, {
-                    modalVariant: 'upload_project',
-                    dropdownMenuEvent: 'upload-project',
-                  })
-                }
-              >
-                {t('existing_project_zip')}
-              </OLDropdownItem>
-            </li>
-            <li role="none">
-              <OLDropdownItem
-                onClick={e =>
-                  handleModalMenuClick(e, {
-                    modalVariant: 'upload_folder',
-                    dropdownMenuEvent: 'upload-folder',
-                  })
-                }
-              >
-                {t('existing_folder')}
-              </OLDropdownItem>
-            </li>
-            <li role="none">
-              <OLDropdownItem
-                onClick={e =>
-                  handleModalMenuClick(e, {
-                    modalVariant: 'import_from_git',
-                    dropdownMenuEvent: 'import-from-git',
-                  })
-                }
-              >
-                {t('git_repository')}
-              </OLDropdownItem>
-            </li>
-            {docxImportEnabled && (
+          <OLDropdownToggle
+            id={id}
+            className="new-project-button"
+            variant="primary"
+          >
+            {buttonText || t('new_project')}
+          </OLDropdownToggle>
+          <OLDropdownMenu>
+            <NestableDropdownContextProvider id={id}>
               <li role="none">
                 <OLDropdownItem
                   onClick={e =>
                     handleModalMenuClick(e, {
-                      modalVariant: 'import_docx',
-                      dropdownMenuEvent: 'import-docx',
+                      modalVariant: 'blank_project',
+                      dropdownMenuEvent: 'blank-project',
                     })
                   }
                 >
-                  {t('word_document')}
+                  {t('blank_project')}
                 </OLDropdownItem>
               </li>
-            )}
-            {markdownImportEnabled && (
+              <OLDropdownDivider />
+              <OLDropdownHeader aria-hidden="true">
+                {t('import')}
+              </OLDropdownHeader>
               <li role="none">
                 <OLDropdownItem
                   onClick={e =>
                     handleModalMenuClick(e, {
-                      modalVariant: 'import_markdown',
-                      dropdownMenuEvent: 'import-markdown',
+                      modalVariant: 'upload_project',
+                      dropdownMenuEvent: 'upload-project',
                     })
                   }
                 >
-                  {t('markdown_document')}
+                  {t('existing_project_zip')}
                 </OLDropdownItem>
               </li>
-            )}
-            {ImportProjectFromGithubMenu && (
               <li role="none">
-                <ImportProjectFromGithubMenu
+                <OLDropdownItem
                   onClick={e =>
                     handleModalMenuClick(e, {
-                      modalVariant: 'import_from_github',
-                      dropdownMenuEvent: 'import-from-github',
+                      modalVariant: 'upload_folder',
+                      dropdownMenuEvent: 'upload-folder',
                     })
                   }
-                />
-              </li>
-            )}
-            <OLDropdownDivider />
-            <OLDropdownHeader aria-hidden="true">
-              {t('templates')}
-            </OLDropdownHeader>
-            <li role="none">
-              <OLDropdownItem
-                onClick={e =>
-                  handleModalMenuClick(e, {
-                    modalVariant: 'example_project',
-                    dropdownMenuEvent: 'example-project',
-                  })
-                }
-              >
-                {t('example_project')}
-              </OLDropdownItem>
-            </li>
-            {portalTemplates.map((portalTemplate, index) => (
-              <li role="none" key={`portal-template-${index}`}>
-                <OLDropdownItem
-                  href={`${portalTemplate.url}#templates`}
-                  onClick={e => handlePortalTemplateClick(e, portalTemplate)}
-                  aria-label={`${portalTemplate.name} ${t('template')}`}
                 >
-                  {portalTemplate.name}
+                  {t('existing_folder')}
                 </OLDropdownItem>
               </li>
-            ))}
-            {templateLinks && templateLinks.length > 0 && (
-              <NestedMenuBarDropdown
-                id="more-templates"
-                title={t('more_templates')}
-                drop={align === 'end' ? 'start' : 'end'}
-              >
-                {templateLinks.map((template, i) => (
-                  <li role="none" key={`more-template-${i}`}>
-                    <OLDropdownItem
-                      href={template.url}
-                      onClick={e => handleStaticTemplateClick(e, template)}
-                      aria-label={`${template.name === 'view_all' ? t('view_all') : template.name} ${t('template')}`}
-                    >
-                      {template.name === 'view_all'
-                        ? t('view_all')
-                        : template.name}
-                    </OLDropdownItem>
-                  </li>
-                ))}
-              </NestedMenuBarDropdown>
-            )}
-            {showAddAffiliationWidget && enableAddAffiliationWidget ? (
-              <>
-                <OLDropdownDivider />
-                <li className="add-affiliation-mobile-wrapper">
-                  <AddAffiliation className="is-mobile" />
+              <li role="none">
+                <OLDropdownItem
+                  onClick={e =>
+                    handleModalMenuClick(e, {
+                      modalVariant: 'import_from_git',
+                      dropdownMenuEvent: 'import-from-git',
+                    })
+                  }
+                >
+                  {t('git_repository')}
+                </OLDropdownItem>
+              </li>
+              {docxImportEnabled && (
+                <li role="none">
+                  <OLDropdownItem
+                    onClick={e =>
+                      handleModalMenuClick(e, {
+                        modalVariant: 'import_docx',
+                        dropdownMenuEvent: 'import-docx',
+                      })
+                    }
+                  >
+                    {t('word_document')}
+                  </OLDropdownItem>
                 </li>
-              </>
-            ) : null}
-          </NestableDropdownContextProvider>
-        </OLDropdownMenu>
-      </OLDropdown>
+              )}
+              {markdownImportEnabled && (
+                <li role="none">
+                  <OLDropdownItem
+                    onClick={e =>
+                      handleModalMenuClick(e, {
+                        modalVariant: 'import_markdown',
+                        dropdownMenuEvent: 'import-markdown',
+                      })
+                    }
+                  >
+                    {t('markdown_document')}
+                  </OLDropdownItem>
+                </li>
+              )}
+              {ImportProjectFromGithubMenu && (
+                <li role="none">
+                  <ImportProjectFromGithubMenu
+                    onClick={e =>
+                      handleModalMenuClick(e, {
+                        modalVariant: 'import_from_github',
+                        dropdownMenuEvent: 'import-from-github',
+                      })
+                    }
+                  />
+                </li>
+              )}
+              <OLDropdownDivider />
+              <OLDropdownHeader aria-hidden="true">
+                {t('templates')}
+              </OLDropdownHeader>
+              <li role="none">
+                <OLDropdownItem
+                  onClick={e =>
+                    handleModalMenuClick(e, {
+                      modalVariant: 'example_project',
+                      dropdownMenuEvent: 'example-project',
+                    })
+                  }
+                >
+                  {t('example_project')}
+                </OLDropdownItem>
+              </li>
+              {portalTemplates.map((portalTemplate, index) => (
+                <li role="none" key={`portal-template-${index}`}>
+                  <OLDropdownItem
+                    href={`${portalTemplate.url}#templates`}
+                    onClick={e => handlePortalTemplateClick(e, portalTemplate)}
+                    aria-label={`${portalTemplate.name} ${t('template')}`}
+                  >
+                    {portalTemplate.name}
+                  </OLDropdownItem>
+                </li>
+              ))}
+              {templateLinks && templateLinks.length > 0 && (
+                <NestedMenuBarDropdown
+                  id="more-templates"
+                  title={t('more_templates')}
+                  drop={align === 'end' ? 'start' : 'end'}
+                >
+                  {templateLinks.map((template, i) => (
+                    <li role="none" key={`more-template-${i}`}>
+                      <OLDropdownItem
+                        href={template.url}
+                        onClick={e => handleStaticTemplateClick(e, template)}
+                        aria-label={`${template.name === 'view_all' ? t('view_all') : template.name} ${t('template')}`}
+                      >
+                        {template.name === 'view_all'
+                          ? t('view_all')
+                          : template.name}
+                      </OLDropdownItem>
+                    </li>
+                  ))}
+                </NestedMenuBarDropdown>
+              )}
+              {showAddAffiliationWidget && enableAddAffiliationWidget ? (
+                <>
+                  <OLDropdownDivider />
+                  <li className="add-affiliation-mobile-wrapper">
+                    <AddAffiliation className="is-mobile" />
+                  </li>
+                </>
+              ) : null}
+            </NestableDropdownContextProvider>
+          </OLDropdownMenu>
+        </OLDropdown>
+      </div>
       <NewProjectButtonModal
         modal={modal}
         onHide={() => setModal(null)}

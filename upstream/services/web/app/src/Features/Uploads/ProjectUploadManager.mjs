@@ -46,7 +46,8 @@ async function createProjectFromZipArchive(ownerId, defaultName, zipPath) {
  * zip import names it after the main document's \title; a folder keeps its own name
  * (useTitle: false) and must hold a .tex file to compile (requireTex). A Git import keeps a lone
  * top-level folder (stripTopLevel: false: paths stay those of the repository) and passes commit
- * times (mtimes) for the main document guess. The directory is left for the caller to remove.
+ * times (mtimes) for the main document guess; Open folder passes the main document (main). The
+ * directory is left for the caller to remove.
  */
 async function createProjectFromDirectory(
   ownerId,
@@ -58,16 +59,18 @@ async function createProjectFromDirectory(
     stripTopLevel = true,
     mtimes,
     keep,
+    main,
   } = {}
 ) {
   const dir = stripTopLevel
     ? await ArchiveManager.promises.findTopLevelDirectory(contentsPath)
     : contentsPath
-  const { path, content } =
-    await ProjectRootDocManager.promises.findRootDocFileFromDirectory(
-      dir,
-      mtimes
-    )
+  const { path, content } = main
+    ? { path: main }
+    : await ProjectRootDocManager.promises.findRootDocFileFromDirectory(
+        dir,
+        mtimes
+      )
   if (requireTex && !path) {
     throw new NoTexFileError()
   }

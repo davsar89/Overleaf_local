@@ -80,6 +80,8 @@ export type ProjectListContextValue = {
   addClonedProjectToViewData: (project: ClonedProject) => void
   selectOrUnselectAllProjects: React.Dispatch<React.SetStateAction<boolean>>
   visibleProjects: Project[]
+  // Desktop: all projects loaded, for Open folder's choice of a project to take a folder
+  loadedProjects: Project[]
   totalProjectsCount: number
   error: Error | null
   isLoading: ReturnType<typeof useAsync>['isLoading']
@@ -574,6 +576,7 @@ export function ProjectListProvider({
       projectsPerTag,
       currentFilterProjectsCount,
       visibleProjects,
+      loadedProjects,
     }),
     [
       addTag,
@@ -614,6 +617,7 @@ export function ProjectListProvider({
       projectsPerTag,
       currentFilterProjectsCount,
       visibleProjects,
+      loadedProjects,
     ]
   )
 

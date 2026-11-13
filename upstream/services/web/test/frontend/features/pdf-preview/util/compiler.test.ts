@@ -35,7 +35,8 @@ describe('DocumentCompiler main-document transitions', function () {
       setDeliveryLatencies: sinon.spy(),
       setError: sinon.spy(),
       cleanupCompileResult: sinon.spy(),
-      signal: new AbortController().signal,
+      // a signal nothing aborts; Node's AbortSignal.any (signalWithTimeout) refuses jsdom's
+      signal: AbortSignal.any([]),
       openDocs: { awaitBufferedOps: async () => {} } as any,
       getRootDocInfo: () => root,
     })
@@ -98,5 +99,17 @@ describe('DocumentCompiler main-document transitions', function () {
     await tick()
     expect(setData.callCount).to.equal(1)
     expect(setData.firstCall.args[0].stale).to.equal(undefined)
+  })
+
+  it('drops the auto-compile still waiting when a compile runs', async function () {
+    const clock = sinon.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+    })
+    post.resolves({ status: 'success', outputFiles: [] })
+    compiler.debouncedAutoCompile() // an edit
+    await compiler.compile() // Ctrl+Enter before the auto-compile's 2.5 s
+    clock.tick(6000) // past its 5 s at most
+    await new Promise(resolve => setImmediate(resolve)) // a compile started would have posted
+    expect(post).to.have.been.calledOnce
   })
 })

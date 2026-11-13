@@ -37,9 +37,12 @@ echo "installed $(dpkg-query -W -f='${Version}, ${Installed-Size} KiB' local-ove
 useradd -m tester
 user(){ runuser -u tester -- env HOME=/home/tester "$@"; }
 start(){ user "$node" "$server/scripts/start.mjs" >/tmp/server.log 2>&1 & for i in $(seq 300); do grep -q '^READY' /tmp/server.log && break; sleep 1; done; grep '^\[timing\] workspace' /tmp/server.log || { tail -30 /tmp/server.log; exit 1; }; }
+# The checks run as the app's user, who reads and writes the folders they open (in that user's
+# private temp folders). check.mjs saves receipts next to the scripts, inside /opt.
+mkdir -p "$server/.dev-profile/verification" && chown -R tester "$server/.dev-profile"
 if [ -f /tmp/baseline.deb ]; then
   start
-  old_result=$("$node" "$server/scripts/check.mjs" | tail -1)
+  old_result=$(user "$node" "$server/scripts/check.mjs" | tail -1)
   old_project=$(echo "$old_result" | sed 's/.*"projectId":"\([0-9a-f]*\)".*/\1/')
   [ -n "$old_project" ]
   old_root=$("$node" -e "fetch('http://localhost:8784/project/$old_project/journal-template').then(r=>r.json()).then(s=>console.log(s.rootDocPath))")
@@ -52,9 +55,6 @@ if [ -f /tmp/baseline.deb ]; then
   user "$node" "$server/scripts/stop.mjs" | tail -1
 fi
 start
-# As the app's user, who reads and writes the folders these checks open (in that user's private
-# temp folders). check.mjs saves receipts next to the scripts, inside /opt.
-mkdir -p "$server/.dev-profile/verification" && chown -R tester "$server/.dev-profile"
 result=$(user "$node" "$server/scripts/check.mjs" | tail -1); echo "$result"
 project=$(echo "$result" | sed 's/.*"projectId":"\([0-9a-f]*\)".*/\1/')
 user "$node" "$server/scripts/check-main-document.mjs"

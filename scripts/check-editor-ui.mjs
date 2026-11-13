@@ -10,6 +10,9 @@
 //   main.tex open; right-click > Set as main document moves the mark back;
 //   Publication units estimates PU; the window title names no online editor;
 // - New project > Existing folder opens a folder as a project of its LaTeX files (not .git, build files);
+//   Open folder opens a project's folder; a folder no project uses asks, with the project named like
+//   it preselected, which then takes it; a folder of two papers asks for the main document (the
+//   check answers the system's folder chooser);
 // - the file tree starts in Auto order (main document first) and its sort menu switches to Name;
 // - Set up Git with a remote of its own history: Merge both histories, then Keep my version;
 // - Git: New project > Git repository clones and opens; Tools > Sync with Git shows the edit and
@@ -24,7 +27,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath,pathToFileURL} from 'node:url'
-import {app,BrowserWindow} from 'electron'
+import {app,BrowserWindow,ipcMain} from 'electron'
 import {convertDocument} from '../upstream/services/web/app/src/Features/JournalTemplates/JournalTemplateConverter.mjs'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 const base=process.env.OVERLEAF_CHECK_URL||'http://localhost:8784'
@@ -358,30 +361,33 @@ async function setFiles(selector,files){
 }
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
-// The Existing folder dialog, given `folder` typed into its path field, opens it.
-async function openFolderDialog(folder,name){
+// The system's folder chooser (desktop.cjs's choose-folder), answering the folder a step sets.
+let chosen=null
+ipcMain.handle('choose-folder',()=>chosen)
+// New project > Existing folder, the chooser answering `folder`.
+async function openFolderDialog(folder){
+  chosen=folder
   await clickText('button','New project')
   await clickText('.dropdown-item','Existing folder')
-  await until('the folder dialog',`!!document.querySelector('#upload-folder-modal input')`,10000)
-  await js(`document.querySelector('#upload-folder-modal input').focus()`);win.webContents.insertText(folder)
-  await shot(name,'#upload-folder-modal .modal-content')
-  await clickText('#upload-folder-modal button','Open folder')
+}
+// The project the page moved to (a dialog opened it).
+async function openedProject(){
+  for(const deadline=Date.now()+120000;Date.now()<deadline;await sleep(250)){try{const id=await js(`location.pathname.match(/^\\/project\\/([0-9a-f]{24})$/)?.[1]`);if(id)return id}catch{}} // navigating
+  throw new Error('no project opened; the dialog shows: '+await js(`document.querySelector('.modal')?.textContent`))
 }
 
 // New project → Existing folder: the folder becomes a project of its LaTeX files (not .git, build files).
+let folderProject // its folder and id, for checkOpenFolderButton
 async function checkOpenFolder(){
-  const folder=path.join(fs.mkdtempSync(path.join(output,'open-folder-')),'Open folder check')
+  // named once: a project named like a folder is the one Open folder preselects for it
+  const folder=path.join(fs.mkdtempSync(path.join(output,'open-folder-')),`Open folder check ${Date.now()}`)
   const files={'main.tex':'\\documentclass{article}\n\\begin{document}\n\\input{sec/a}\n\\end{document}\n','sec/a.tex':'From a folder.\n','main.aux':'\\relax\n','.git/config':'[core]\n'}
   for(const [name,text] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(folder,name)),{recursive:true});fs.writeFileSync(path.join(folder,name),text)}
-  await openFolderDialog(folder,'open-folder')
-  // the dialog opens the folder, then the page moves to the new project
-  let project
-  for(const deadline=Date.now()+120000;!project&&Date.now()<deadline;await sleep(250)){
-    try{project=await js(`location.pathname.match(/^\\/project\\/([0-9a-f]{24})$/)?.[1]`)}catch{} // navigating
-  }
-  assert(project,'the imported project opened')
+  await openFolderDialog(folder)
+  const project=await openedProject() // the dialog opens the folder, then the page moves to the new project
   const paths=await js(`fetch('/project/${project}/entities').then(r=>r.json()).then(b=>b.entities.map(e=>e.path).sort())`)
   assert.deepEqual(paths,['/main.tex','/sec/a.tex'])
+  folderProject={folder,id:project}
   pass('New project → Existing folder: the folder became a project, without .git and build files')
 }
 
@@ -444,10 +450,6 @@ async function checkGit(){
   const source=path.join(dir,'source'),bare=path.join(dir,'paper.git')
   fs.mkdirSync(source);fs.writeFileSync(path.join(source,'main.tex'),main);git(source,'init','-q');git(source,'add','-A');git(source,'commit','-qm','Start')
   git(dir,'clone','-q','--bare',source,bare)
-  const projectId=async()=>{
-    for(const deadline=Date.now()+120000;Date.now()<deadline;await sleep(250)){try{const id=await js(`location.pathname.match(/^\\/project\\/([0-9a-f]{24})$/)?.[1]`);if(id)return id}catch{}} // navigating
-    throw new Error('no project opened; the dialog shows: '+await js(`document.querySelector('.modal')?.textContent`))
-  }
 
   await win.loadURL(base+'/project')
   await clickText('button','New project');await clickText('.dropdown-item','Git repository')
@@ -456,7 +458,7 @@ async function checkGit(){
   win.webContents.insertText(pathToFileURL(bare).href)
   await until('the URL typed',`document.querySelector('#git-clone-url').value.startsWith('file:')`,5000)
   enter()
-  const cloned=await projectId()
+  const cloned=await openedProject()
   pass('New project → Git repository clones the repository and opens it as a project')
 
   await until('the toolbar Sync button',`!!document.querySelector('button[aria-label="Sync with Git"]')`,30000)
@@ -531,11 +533,51 @@ async function checkGit(){
 
   const folder=path.join(dir,'Linked thesis')
   fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'main.tex'),main);git(folder,'init','-q');git(folder,'add','-A');git(folder,'commit','-qm','Start')
-  await openFolderDialog(folder,'git-folder')
-  const linked=await projectId()
+  await openFolderDialog(folder)
+  const linked=await openedProject()
   const info=await js(`fetch('/project/${linked}/git').then(r=>r.json())`)
   assert.equal(info.linked,true);assert.equal(path.resolve(info.folder),path.resolve(folder))
   pass('New project → Existing folder on a Git folder opens it with Git sync on, in that folder')
+}
+
+// Open folder (beside New project) on a project's folder opens that project. A folder no project
+// uses asks, with the project named like it preselected; that project then takes the folder and
+// follows its files. New project > Existing folder on a folder of two papers asks which one is
+// the main document.
+async function checkOpenFolderButton(){
+  await win.loadURL(base+'/project')
+  chosen=folderProject.folder
+  await clickText('button','Open folder')
+  assert.equal(await openedProject(),folderProject.id)
+  await win.loadURL(base+'/project')
+  const moved=path.join(fs.mkdtempSync(path.join(output,'open-folder-')),path.basename(folderProject.folder))
+  fs.mkdirSync(moved);fs.writeFileSync(path.join(moved,'main.tex'),'\\documentclass{article}\n\\begin{document}\nMoved here.\n\\end{document}\n')
+  chosen=moved
+  await clickText('button','Open folder')
+  await until('the project named like the folder, preselected',`document.querySelector('#open-folder-target')?.value===${JSON.stringify(folderProject.id)}`,30000)
+  await shot('open-folder-choice','#upload-folder-modal .modal-content')
+  await clickText('#upload-folder-modal button','Open folder')
+  assert.equal(await openedProject(),folderProject.id)
+  const info=await js(`fetch('/project/${folderProject.id}/git').then(r=>r.json())`)
+  assert.equal(path.resolve(info.folder),path.resolve(moved))
+  assert.deepEqual(await js(`fetch('/project/${folderProject.id}/entities').then(r=>r.json()).then(b=>b.entities.map(e=>e.path))`),['/main.tex'])
+  pass('Open folder: a project\'s folder opens it; a folder no project uses asks, preselecting the project named like it, which takes the folder')
+
+  await win.loadURL(base+'/project')
+  const papers=path.join(fs.mkdtempSync(path.join(output,'open-folder-')),'Two papers')
+  const paper=journal=>`\\documentclass{article}\n\\title{For ${journal}}\n\\begin{document}\n\\maketitle\n\\end{document}\n`
+  fs.mkdirSync(papers);fs.writeFileSync(path.join(papers,'paper_gmd.tex'),paper('GMD'));fs.writeFileSync(path.join(papers,'paper_arxiv.tex'),paper('arXiv'))
+  await openFolderDialog(papers)
+  const main=`document.querySelector('#open-folder-main')`
+  await until('the choice of the main document',`!!${main}`,30000)
+  assert.equal(await js(`!!document.querySelector('#open-folder-target')`),false) // a new project: no project to pick
+  const other=await js(`[...${main}.options].map(o=>o.value).find(v=>v!==${main}.value)`)
+  await js(`(s=>{s.value=${JSON.stringify(other)};s.dispatchEvent(new Event('change',{bubbles:true}))})(${main})`)
+  await shot('open-folder-main','#upload-folder-modal .modal-content')
+  await clickText('#upload-folder-modal button','Open folder')
+  await openedProject()
+  await rootDocIs(other)
+  pass('New project → Existing folder on a folder of two papers asks which is the main document; the project has the one picked')
 }
 
 // Insert figure → Upload from computer: "50% growth.png" is saved and inserted as "50_ growth.png",
@@ -627,6 +669,7 @@ app.whenReady().then(async()=>{
       await checkFileTreeSort()
       await checkMergeHistories()
       await checkGit()
+      await checkOpenFolderButton()
     }
     const b64=prepareProject().toString('base64')
     const created=await js(`(async()=>{

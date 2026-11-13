@@ -10,7 +10,7 @@ import ProjectEntityHandler from './ProjectEntityHandler.mjs'
 import ProjectEntityUpdateHandler from './ProjectEntityUpdateHandler.mjs'
 import ProjectGetter from './ProjectGetter.mjs'
 import FileTypeManager from '../Uploads/FileTypeManager.mjs'
-import { pickRootDoc } from './TexStructure.mjs'
+import { pickRootDoc, rankRootDocs } from './TexStructure.mjs'
 import Path from 'node:path'
 import fs from 'node:fs'
 import pLimit from 'p-limit'
@@ -71,6 +71,8 @@ async function setRootDocAutomatically(projectId) {
 }
 
 /**
+ * The main document: { path, content }, and the `candidates` it was picked from, likeliest
+ * first (rankRootDocs; Open folder asks when there are several).
  * @param {string} directoryPath
  * @param {Record<string, number>} [mtimes] real modification times by path, when known (a
  *   zip or an upload only has the times the files were written here, in arbitrary order)
@@ -103,13 +105,14 @@ async function findRootDocFileFromDirectory(directoryPath, mtimes = {}) {
   const latexmkrc = await fs.promises
     .readFile(Path.join(directoryPath, '.latexmkrc'), 'utf8')
     .catch(() => null)
+  const candidates = rankRootDocs(
+    latexmkrc == null
+      ? files
+      : [...files, { path: '.latexmkrc', content: latexmkrc }]
+  )
   // if no file has a \documentclass: the first file in the root folder, main.tex first
   const rootPath =
-    pickRootDoc(
-      latexmkrc == null
-        ? files
-        : [...files, { path: '.latexmkrc', content: latexmkrc }]
-    ) ??
+    candidates[0] ??
     files
       .map(file => file.path)
       .filter(path => !path.includes('/'))
@@ -119,7 +122,7 @@ async function findRootDocFileFromDirectory(directoryPath, mtimes = {}) {
           a.localeCompare(b)
       )[0]
   const doc = files.find(file => file.path === rootPath)
-  return { path: doc?.path, content: doc?.content }
+  return { path: doc?.path, content: doc?.content, candidates }
 }
 
 async function setRootDocFromName(projectId, rootDocName) {

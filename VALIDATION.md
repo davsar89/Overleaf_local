@@ -1,5 +1,123 @@
 # Validation record
 
+## 0.2.3 Open folder: one project per folder (2026-11-13)
+
+Picking the paper's folder with New project > Existing folder had made a second project of
+it, "My_Paper (1)", beside the October project, which had no folder
+(0.1.x had none).
+
+- **Open folder** (beside New project) and **Existing folder** open the project whose folder
+  it is, or holds it; a folder holding a project's folder is refused. For a folder no project
+  uses, Open folder asks: a new project, or one of the user's (the one named like the folder
+  preselected), which takes the folder. Existing folder makes a new one, without that
+  question. The desktop app opens the system's folder chooser at once.
+- A project taking a folder of files follows it: docs keep their ids, files only the project
+  had leave it (History keeps them), nothing is written into the folder. An empty folder gets
+  the project's files. A folder of files without a `.tex` is refused, so a figures folder
+  can't replace a paper.
+- A new project of a folder with several full documents (`paper_gmd.tex`, `paper_arxiv.tex`)
+  asks which is the main document, likeliest first (`rankRootDocs`: the order the guess
+  already used), and says right-click > Set as main document changes it later.
+- Found on the way:
+  - The first route, `POST /project/:id/folder`, is Overleaf's new-folder route
+    (`EditorHttpController.addFolder` answered 400 "Unrecognized key: path"); it is
+    `/project/:id/use-folder`.
+  - The checks' Mongo client took the installed app's address from `config/runtime.json`, so
+    a check beside a running installed app read the user's own database. It follows
+    `OVERLEAF_INTERNAL_HOST` now, as `start.mjs --dev` does. A profile's database keeps the
+    address it was created at (its replica set), so a dev server beside the app needs a
+    profile of its own (README, Develop).
+  - A run queued while a project takes a folder (a retry, say) would watch the old folder
+    under the new one's names, and the new folder would then go unwatched. The live folder
+    now changes with the link. A timing race; no check reaches it.
+  - The chosen path was one line cut at its end, hiding the folder's name in a deep path; it
+    is cut at its start now, as in the Git settings.
+- Each new check-folder step fails when its part is taken out: the project-side base (an
+  empty folder stays empty), an empty base (`appendix.tex` stays in the project), no
+  `unwatch` (a save in the taken folder is missed), `create: false` not returning first (a
+  project is made), the old refusal of a folder inside a project's folder (the first step),
+  the chosen main document ignored (the other is the main). The `unwatch` step passed without
+  it at first: the take's own changes start a run 250 ms later, which read the save anyway. It
+  now waits 1.5 s first, as the folder-replaced step does.
+- Checks, beside the installed app (`OVERLEAF_INTERNAL_HOST=127.0.0.4`, port 8785, a fresh
+  profile): `npm test` (126 pass, 1 platform skip); `check-folder.mjs` (14) three times on the
+  final code; `check-git.mjs` (12); `check.mjs` (22); `check-main-document.mjs`;
+  `check-copernicus.mjs` (34); the editor check (39, two runs; shots `ui-open-folder-choice`
+  and `ui-open-folder-main` looked at). `tsc --noEmit`: the 14 known upstream errors, none in
+  changed files.
+- Installer: `scripts/build-deb.sh` (1.56 GB, 3.0 GB installed; GitHub answered over IPv4
+  again, so no checksum workaround), then `scripts/check-deb.sh` with 0.2.2 as the baseline
+  passed on Ubuntu 22.04 and 24.04: the real upgrade kept the project and its main document;
+  `check.mjs` (22), the main-document, folder (14), Git (12) and TeX (11 compiles) checks, the
+  same-version, downgrade and running-app guards, and the window. Its first run failed:
+  check-deb ran the baseline's `check.mjs` as root, and 0.2.2's has a folder step, whose
+  root-only temporary folder the app's user can't read (`folder_not_found`). It runs as the
+  app's user now, as the check of the new version did.
+- The workstation: installed over 0.2.2. "My_Paper (1)" was deleted (its
+  folder stays), and the October project took the paper's folder through the new route: every
+  file's hash and `git status` unchanged, and no other project uses the folder. The take left
+  in the project 474 files of its October import that the sync ignores (analysis code and data:
+  Geant4 sources and objects, MATLAB files, inputs, all in the folder); by the user's choice
+  they left the project (History has them; no `.tex` file reads them), so it holds the
+  folder's 647 LaTeX files, all synced. The take removed seven files the folder no longer has
+  (three moved to `journal_versions/`, four figure files); History keeps them. Two more
+  projects of the paper went to the Trash: "my_paper" (imported on Oct 12,
+  never edited) and "My_paper" (a blank project).
+
+## 0.2.2 production frontend, safer folder sync, no Redis fsync stalls (2026-11-13)
+
+Same workstation and paper copy. Each pair measured in one session, the two variants
+alternating:
+
+| | before | 0.2.2 |
+|---|---|---|
+| frontend JavaScript in the manifest | 250 files, 32.5 MB | 233 files, 14.7 MB |
+| opening the paper in a window: compile sent, PDF drawn | 1.0–1.3 s, 4.1–4.8 s | 0.82–0.86 s, 3.4–3.7 s |
+| the window: script time, JS heap, memory | 1.03–1.17 s, 35 MB, 400 MB | 0.74–0.77 s, 30–32 MB, 360 MB |
+| Node services' memory (PSS): after start, after compiles | 1.37 GB, 1.57 GB | 0.92 GB, 1.01 GB |
+| fsynced Redis writes during a 3 GB copy: over 100 ms, longest | 52, 1.2 s | 0, 0.05 s |
+
+- Frontend: webpack's production build (React's production code, minified, no source
+  maps); the watcher keeps the development build. The build takes 83 s (was 36 s).
+- Ctrl+Enter while an auto-compile waited compiled twice; the waiting one is now dropped.
+  The new `compiler.test.ts` case fails on the old code ("called twice").
+- Folder sync. Each check step below fails when its fix is taken out:
+  - A file is written whole, through a temporary file renamed onto it. A read-only file
+    is left alone, then written once it can be, keeping its mode (it was written in place,
+    and never again after a failure).
+  - A folder that couldn't be read counted as deleted: its files were deleted from the
+    project. It now keeps what the project last had.
+  - A run that failed or left something out counted as done; it is now tried again 1, 2,
+    4 … 30 s later. Unnamed watcher events and a failed watcher start a run.
+  - Linux: Node's recursive watcher follows each file by inode, so once a save replaced a
+    file (renamed onto it, as many editors save, and now the app), later saves of it were
+    missed: check-folder's compile step compiled the text before a save. Each folder is now
+    watched on its own, and a folder replaced (a parent's event names it) is watched anew.
+    Twelve writes by the app while typing started no run.
+- Redis fsyncs its log once a second (was each write). In this release's checks one
+  Redis command took 13.2 s, failing an editor-check step, and a lock wait timed out after
+  10 s in a folder check (the retry recovered); doc-updater's profile showed the time in
+  single Redis commands, not in contention. 0.2.1's failed installer check, right after
+  installing 1.5 GB, fits this. A power cut or system crash may lose the last 1–2 s of the
+  edits Redis holds.
+- Node services: `--max-semi-space-size=4`. Ready in 4.05–4.10 s (3.96–4.23 s without);
+  compiles of the paper took the same time (CLSI 1.6 s; 1.7–2.1 s end to end, 1.6–2.2 s
+  without); typing to the file 0.96 s on average with it, 1.00 s without (12 each).
+- Checks: `npm test` (125 pass, 1 platform skip); `compiler.test.ts` (4);
+  `check-folder.mjs` (12) five times from fresh starts; `check-git.mjs` (12); `check.mjs`
+  (22); `check-main-document.mjs`; `check-copernicus.mjs` (34); the editor check (37, three
+  runs; one more had failed in the 13 s Redis stall above); `check-lifecycle.mjs`
+  (workflows, two runs; an empty profile ready in 9.5 s).
+- Installer: `scripts/build-deb.sh` (1.56 GB, 3.0 GB installed), then `scripts/check-deb.sh`
+  with 0.1.8 as the baseline passed on Ubuntu 22.04 and 24.04: the real upgrade kept the
+  project and its main document; `check.mjs` (22), the main-document, folder (12), Git (12)
+  and TeX (11 compiles) checks, the same-version, downgrade and running-app guards, and the
+  window. The network had no IPv4 that morning, so GitHub was out of reach and the
+  containers had no network: the packaging step ran again with electron-builder's checksum
+  download off (`-c.electronDownload.isVerifyChecksum=false`), once the cached Electron
+  44.7.0 zip's SHA-256 matched the `electron` package's `checksums.json`, and check-deb's
+  containers used the host's network. Installed over 0.1.8 on the workstation.
+
 ## 0.2.1 faster start, first compile and typing to the file (2026-11-12)
 
 Measured on the Ubuntu 22.04 workstation (8 cores) with the development server and a copy
@@ -42,6 +160,15 @@ of a 31-page paper (336 files, 146 docs, three EPS figures), before and after:
   (37 steps). That check needs an Xvfb screen at least 1600 px wide: with xvfb-run's
   default 1280 px screen its sort-menu step timed out twice, so the README and reference
   now give the screen size.
+- Installer: `scripts/build-deb.sh` (1.49 GB), then `scripts/check-deb.sh` with 0.1.8 as
+  the baseline, passed on Ubuntu 22.04 and 24.04: the real upgrade kept the project and its
+  main document; `check.mjs` (22), the main-document, folder (9), Git (12) and TeX
+  (11 compiles) checks and the window passed on both. A first run had stopped on 22.04 in
+  `check-folder.mjs`: files added and deleted on disk weren't in the project within 10 s.
+  document-updater couldn't take the project's lock for over 20 s (four RedisLocker
+  timeouts) and the folder sync's write of `main.tex` got 409 five times. It was that
+  server's first folder check; 23 more runs in the same container passed. The cause is not
+  known yet.
 
 ## 0.2.0 folder-backed projects, preprint template, faster start (2026-11-12)
 

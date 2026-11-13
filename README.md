@@ -34,7 +34,7 @@ Remaining conversion limits and manual workarounds: [REMAINING-LIMITATIONS.md](R
 ### Ubuntu 22.04 and newer (x64)
 
 ```bash
-sudo apt install ./local-overleaf-desktop_0.2.1_amd64.deb
+sudo apt install ./local-overleaf-desktop_0.2.3_amd64.deb
 ```
 
 Then open **Local Overleaf Desktop** from the applications menu, or run
@@ -52,8 +52,10 @@ Then open **Local Overleaf Desktop** from the applications menu, or run
 **Projects and files**
 
 - **Every project is a folder on disk**, as in a desktop LaTeX editor. A new project gets
-  one in `Documents/Local Overleaf`; **New project > Existing folder** makes any folder a
-  project. What you type reaches the file within about a second, and what another editor or
+  one in `Documents/Local Overleaf`. **Open folder** opens the project of any folder, or makes
+  one (asking which file is the main document when there are several), or lets an existing
+  project take the folder; a folder never has two projects. What you type reaches the file
+  within about a second, and what another editor or
   an AI agent saves there appears in the open editor, with no popup. When both change a file
   at once, the save on disk wins on the lines it changed and the lines next to them; your
   typing on other lines is kept.
@@ -198,8 +200,10 @@ npm run dev:desktop     # in the app's window
 node scripts/stop.mjs --dev
 ```
 
-- Development data is in `.dev-profile`, apart from the installed app. Set
-  `OVERLEAF_INTERNAL_HOST=127.0.0.4` with `--dev` to run beside an installed instance.
+- Development data is in `.dev-profile`, apart from the installed app. To run beside an
+  installed instance, set `OVERLEAF_INTERNAL_HOST=127.0.0.4` with `--dev`, and a profile of
+  its own (`OVERLEAF_DESKTOP_PROFILE`): a profile's database keeps the address it was
+  created at. The checks follow `OVERLEAF_CHECK_URL` and `OVERLEAF_INTERNAL_HOST`.
 - Frontend edits rebuild by themselves: reload after `webpack compiled` appears in
   `.dev-profile/logs/webpack.log`. Backend edits need a restart.
 
@@ -214,7 +218,7 @@ The checks use `http://localhost:8784`; when the server reports another port, se
 | `npm test` | unit tests: paths, template converter, PU estimator, Git runner, installer guards |
 | `node scripts/check-copernicus.mjs` | GMD/ACP conversions, offline compilation, support files and History/revert |
 | `npm run check` | through HTTP: imports, compiling, PDF, ZIP, history, SyncTeX, AGU switch, file rules |
-| `node scripts/check-folder.mjs` | the project's folder: edits both ways, merges, renames, compile output |
+| `node scripts/check-folder.mjs` | the project's folder: edits both ways, merges, renames, compile output, Open folder |
 | `npx electron scripts/check-editor-ui.mjs` | the editor with real mouse and keyboard; saves screenshots (Ubuntu: under `xvfb-run -a -s "-screen 0 1700x1200x24"`, as the window is 1600 px wide) |
 | `node scripts/check-git.mjs` | Git sync in the project's folder, on local repositories |
 | `bash scripts/check-git-ssh.sh` | SSH keys against a real SSH server (Docker) |

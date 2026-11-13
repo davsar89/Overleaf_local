@@ -18,6 +18,7 @@ import { plan, settle, LATEX_FILES } from './FolderPlan.mjs'
 import { git } from '../GitSync/GitRunner.mjs'
 import FileTypeManager from '../Uploads/FileTypeManager.mjs'
 import ProjectUploadManager from '../Uploads/ProjectUploadManager.mjs'
+import { NoTexFileError } from '../Uploads/ArchiveErrors.mjs'
 import FileHashManager from '../FileStore/FileHashManager.mjs'
 import SafePath from '../Project/SafePath.mjs'
 import ProjectGetter from '../Project/ProjectGetter.mjs'
@@ -120,21 +121,22 @@ const realPath = path => fs.realpath(path).catch(() => Path.resolve(path))
 const within = (inner, outer) =>
   inner.startsWith(outer.endsWith(Path.sep) ? outer : outer + Path.sep)
 
-// The project linked to `folder`, if any. A folder inside another project's, or holding one, is
-// refused: two projects would write the same files. A deleted project's link doesn't count.
+// The project using `folder`: the one whose folder it is or is inside, if any. A folder holding
+// another project's folder is refused: two projects would write the same files. A deleted
+// project's link doesn't count.
 async function linkedProject(folder) {
   const names = await fs.readdir(Settings.path.foldersDir).catch(() => [])
   for (const name of names.filter(name => /^[0-9a-f]{24}\.json$/.test(name))) {
     const projectId = name.slice(0, 24)
     const other = await realPath((await getLink(projectId)).folder)
-    const same = other === folder
-    if (!same && !within(folder, other) && !within(other, folder)) continue
+    const holds = within(other, folder)
+    if (other !== folder && !holds && !within(folder, other)) continue
     if (!(await ProjectGetter.promises.getProject(projectId, { _id: 1 }))) {
       await fs.rm(linkPath(projectId), { force: true })
       continue
     }
-    if (same) return projectId
-    throw new FolderError('folder_overlaps_project', other)
+    if (holds) throw new FolderError('folder_overlaps_project', other)
+    return projectId
   }
   return null
 }
@@ -184,8 +186,9 @@ async function entryOf(abs, path, stat) {
   return found
 }
 
-async function remember(abs, entry, like) {
-  const stat = await fs.stat(abs)
+// what this module wrote to `abs` (`written`: the file it is still in)
+async function remember(abs, entry, like, written = abs) {
+  const stat = await fs.stat(written)
   cache.set(abs, { size: stat.size, mtime: stat.mtimeMs, entry, like })
 }
 
@@ -204,26 +207,47 @@ function addDirs(side, empty) {
   return side
 }
 
-// The folder's files the project holds: { side, stats } (stats: each file's size and time when
-// listed, so a write never replaces a file saved since). `limit`: refuse more files than that.
-async function listDisk(folder, mainPdf, limit = Infinity) {
+// The folder's files the project holds: { side, stats, unread } (stats: each file's size and time
+// when listed, so a write never replaces a file saved since). `limit`: refuse more files than
+// that. What can't be read (no permission, locked) is no deletion: it keeps its `base` entry.
+// `before(dir)`: called before each folder is read.
+async function listDisk(
+  folder,
+  mainPdf,
+  limit = Infinity,
+  base = {},
+  before = () => {}
+) {
   const side = {}
   const stats = {}
   const empty = []
+  const unread = []
   async function walk(dir) {
-    const entries = await fs
-      .readdir(Path.join(folder, dir), { withFileTypes: true })
-      .catch(() => null) // gone meanwhile, or not readable: skipped
-    if (entries?.length === 0) empty.push(dir)
-    for (const entry of entries ?? []) {
+    before(dir)
+    let entries
+    try {
+      entries = await fs.readdir(Path.join(folder, dir), {
+        withFileTypes: true,
+      })
+    } catch (error) {
+      if (error.code !== 'ENOENT') unread.push(dir) // ENOENT: gone meanwhile
+      return
+    }
+    if (entries.length === 0) empty.push(dir)
+    for (const entry of entries) {
       const path = dir ? `${dir}/${entry.name}` : entry.name
       if (entry.isDirectory()) {
         if (managedDir(path)) await walk(path)
       } else if (entry.isFile() && mirrored(path, mainPdf)) {
         const abs = Path.join(folder, path)
-        const stat = await fs.stat(abs).catch(() => null)
-        if (!stat) continue
-        side[path] = (await entryOf(abs, path, stat)).entry
+        let stat
+        try {
+          stat = await fs.stat(abs)
+          side[path] = (await entryOf(abs, path, stat)).entry
+        } catch (error) {
+          if (error.code !== 'ENOENT') unread.push(path)
+          continue
+        }
         stats[path] = { size: stat.size, mtime: stat.mtimeMs }
         if (Object.keys(stats).length > limit)
           throw new FolderError('folder_has_too_many_files', limit)
@@ -231,7 +255,10 @@ async function listDisk(folder, mainPdf, limit = Infinity) {
     }
   }
   await walk('')
-  return { side: addDirs(side, empty.filter(Boolean)), stats }
+  for (const [path, entry] of Object.entries(base))
+    if (unread.some(at => !at || path === at || path.startsWith(`${at}/`)))
+      side[path] = entry
+  return { side: addDirs(side, empty.filter(Boolean)), stats, unread }
 }
 
 // ---- the project side ----
@@ -386,6 +413,25 @@ async function unchanged(abs, before) {
     : !now
 }
 
+// A file is written whole: `write(path)` fills a temporary file beside it (a dot name, which no
+// project holds), renamed onto it, so a crash or a program reading it never sees half a file. A
+// read-only file is left alone. What it holds (`entry`, `like`) is remembered before the rename:
+// the watcher doesn't take the write for another program's.
+async function replaceFile(abs, write, entry, like) {
+  const old = await fs.stat(abs).catch(() => null)
+  if (old) await fs.access(abs, fs.constants.W_OK)
+  await fs.mkdir(Path.dirname(abs), { recursive: true })
+  const partial = Path.join(Path.dirname(abs), `.${Path.basename(abs)}.partial`)
+  try {
+    await write(partial)
+    if (old) await fs.chmod(partial, old.mode)
+    if (entry) await remember(abs, entry, like, partial)
+    await fs.rename(partial, abs)
+  } finally {
+    await fs.rm(partial, { force: true })
+  }
+}
+
 async function writeText(abs, text, before) {
   if (!(await unchanged(abs, before))) return false
   const like = cache.get(abs)?.like
@@ -395,24 +441,32 @@ async function writeText(abs, text, before) {
       ? like.encoding
       : 'utf-8'
   const crlf = Boolean(like?.crlf)
-  await fs.mkdir(Path.dirname(abs), { recursive: true })
-  await fs.writeFile(
-    abs,
-    Buffer.from(crlf ? text.replaceAll('\n', '\r\n') : text, encoding)
+  const bytes = Buffer.from(
+    crlf ? text.replaceAll('\n', '\r\n') : text,
+    encoding
   )
-  await remember(abs, { type: 'doc', hash: hashText(text) }, { encoding, crlf })
+  await replaceFile(
+    abs,
+    path => fs.writeFile(path, bytes),
+    { type: 'doc', hash: hashText(text) },
+    { encoding, crlf }
+  )
   return true
 }
 
 async function writeBlob(projectId, abs, hash, before) {
   if (!(await unchanged(abs, before))) return false
-  const { stream } = await HistoryManager.promises.requestBlobWithProjectId(
-    projectId,
-    hash
+  await replaceFile(
+    abs,
+    async path => {
+      const { stream } = await HistoryManager.promises.requestBlobWithProjectId(
+        projectId,
+        hash
+      )
+      await pipeline(stream, createWriteStream(path))
+    },
+    { type: 'file', hash }
   )
-  await fs.mkdir(Path.dirname(abs), { recursive: true })
-  await pipeline(stream, createWriteStream(abs))
-  await remember(abs, { type: 'file', hash })
   return true
 }
 
@@ -547,8 +601,9 @@ async function apply(run, { to, op, path, type, from }) {
 // ---- reconciling ----
 
 // per project: the queue of runs, the texts of its base docs by hash (for merges), its docs'
-// texts and revs by id, the folder being watched, the pending trigger, the folder changes seen
-// and how many of them a finished run took, the main document's PDF
+// texts and revs by id, an open project's folder and its watchers by folder, the pending trigger,
+// the folder changes seen and how many of them a complete run took, the next retry's wait, the
+// main document's PDF
 const live = new Map()
 function liveOf(projectId) {
   const id = String(projectId)
@@ -559,11 +614,12 @@ function liveOf(projectId) {
       texts: new Map(),
       docs: new Map(),
       folder: null,
-      watcher: null,
+      watchers: new Map(),
       timer: null,
       first: 0,
       changes: 0,
       synced: 0,
+      retry: 0,
       mainPdf: null,
     })
   }
@@ -578,6 +634,8 @@ function serialize(projectId, task) {
   return run
 }
 
+// false: an action failed or a path couldn't be read (sync tries again). A run that can't start
+// (no folder, one side empty) isn't retried.
 async function reconcile(projectId) {
   const link = await getLink(projectId)
   if (!link) return
@@ -596,8 +654,19 @@ async function reconcile(projectId) {
   const state = liveOf(projectId)
   const listed = await listProject(project, state)
   state.mainPdf = listed.mainPdf
-  const disk = await listDisk(link.folder, listed.mainPdf)
   const base = link.files
+  const disk = await listDisk(
+    link.folder,
+    listed.mainPdf,
+    Infinity,
+    base,
+    dir => watchDir(projectId, dir)
+  )
+  if (disk.unread.length)
+    logger.warn(
+      { projectId, unread: disk.unread },
+      'folder sync: not readable, left as last synced'
+    )
   // an emptied side is a folder swapped or unplugged, never a reason to delete the other
   const hasFiles = side => Object.values(side).some(e => e.type !== 'dir')
   if (hasFiles(base) && (!hasFiles(disk.side) || !hasFiles(listed.side))) {
@@ -613,11 +682,13 @@ async function reconcile(projectId) {
     disk,
   }
   const done = []
+  let failed = 0
   for (const action of plan(base, disk.side, listed.side)) {
     try {
       const entry = await apply(run, action)
       if (entry !== undefined) done.push({ ...action, entry })
     } catch (error) {
+      failed++
       logger.warn({ err: error, projectId, action }, 'folder sync: not applied')
     }
   }
@@ -629,18 +700,29 @@ async function reconcile(projectId) {
     await saveLink(projectId, { ...link, files })
   if (done.some(action => action.to === 'project' && action.op !== 'put'))
     await ProjectRootDocManager.promises.ensureRootDocumentIsValid(projectId)
+  return failed === 0 && disk.unread.length === 0
 }
 
-/** Brings the project and its folder level (runs asked for while one waits share it). */
+/**
+ * Brings the project and its folder level (runs asked for while one waits share it). A run that
+ * left something out (a locked file, a busy doc) is tried again 1, 2, 4 ... 30 s later.
+ */
 export function sync(projectId) {
   const state = liveOf(projectId)
   state.queued ??= serialize(projectId, async () => {
     state.queued = null
     const changes = state.changes // the folder changes seen so far: this run takes them
+    let level = false
     try {
-      return await reconcile(projectId)
+      level = (await reconcile(projectId)) !== false
     } finally {
-      state.synced = changes
+      if (level) {
+        state.synced = changes
+        state.retry = 0
+      } else {
+        state.retry = Math.min(2 * state.retry || 1000, 30000)
+        if (!state.timer) schedule(projectId, state.retry, state.retry)
+      }
     }
   })
   return state.queued
@@ -679,10 +761,14 @@ export function withFolder(projectId, during) {
 export const mainPdfOf = projectId =>
   live.get(String(projectId))?.mainPdf ?? null
 
-function unwatch(projectId) {
-  const state = live.get(String(projectId))
-  state?.watcher?.close()
-  if (state) state.watcher = null
+// stops watching `dir` and the folders in it (by default: all)
+function unwatch(projectId, dir = '') {
+  const watchers = live.get(String(projectId))?.watchers
+  for (const [at, watcher] of watchers ?? [])
+    if (!dir || at === dir || at.startsWith(`${dir}/`)) {
+      watcher.close()
+      watchers.delete(at)
+    }
 }
 
 async function forget(projectId) {
@@ -710,6 +796,12 @@ function schedule(projectId, wait, max) {
   )
 }
 
+// a change seen in the folder: a run follows, and a compile waits for it (settled)
+function folderChanged(projectId, wait) {
+  liveOf(projectId).changes++
+  schedule(projectId, wait, 1000)
+}
+
 // a change in the folder that the project may not have: not one of this module's own writes
 async function noticed(projectId, path) {
   const state = liveOf(projectId)
@@ -721,27 +813,40 @@ async function noticed(projectId, path) {
     if (!mirrored(path, state.mainPdf)) return
     if (cached?.size === stat.size && cached.mtime === stat.mtimeMs) return
   } else if (stat && !stat.isDirectory()) return
-  state.changes++
-  schedule(projectId, 300, 1000)
+  folderChanged(projectId, 300)
 }
 
-function watchFolder(projectId, folder) {
+// Linux: Node watches a tree file by file, by inode, so a file is lost once a save replaces it
+// (renames a new file onto it, as many editors and this module's own writes do). There each
+// folder is watched on its own, which follows its files by name. Elsewhere one watcher takes all.
+const eachDir = process.platform === 'linux'
+
+// An open project's folder `dir`, watched from before a run reads it. An event without a name
+// (Windows: too many changes at once) or a failed watcher may hide changes: a run looks at the
+// whole folder, and watches it again.
+function watchDir(projectId, dir) {
   const state = liveOf(projectId)
-  if (state.folder === folder && state.watcher) return
-  state.watcher?.close()
-  state.folder = folder
+  if (!state.folder || state.watchers.has(dir) || (dir && !eachDir)) return
   try {
-    state.watcher = watch(folder, { recursive: true }, (event, name) => {
-      if (name)
-        noticed(projectId, name.split(Path.sep).join('/')).catch(() => {})
+    const watcher = watch(
+      Path.join(state.folder, dir),
+      { recursive: !eachDir },
+      (event, name) => {
+        if (!name) return folderChanged(projectId, 300)
+        const path = Path.posix.join(dir, name.split(Path.sep).join('/'))
+        unwatch(projectId, path) // a folder added, moved or deleted: the next run watches it anew
+        noticed(projectId, path).catch(() => {})
+      }
+    )
+    watcher.on('error', () => {
+      watcher.close()
+      if (state.watchers.get(dir) !== watcher) return // replaced already
+      state.watchers.delete(dir)
+      folderChanged(projectId, 1000)
     })
-    state.watcher.on('error', () => {
-      state.watcher?.close()
-      state.watcher = null
-    })
+    state.watchers.set(dir, watcher)
   } catch (error) {
-    state.watcher = null
-    logger.warn({ err: error, projectId, folder }, 'cannot watch the folder')
+    logger.warn({ err: error, projectId, dir }, 'cannot watch the folder')
   }
 }
 
@@ -840,15 +945,22 @@ export async function ensure(projectId) {
     return fresh
   })
   if (!link) return
-  watchFolder(projectId, link.folder)
+  liveOf(projectId).folder = link.folder // its runs watch it
   await sync(projectId)
 }
 
 /**
- * New project ▸ Open folder: the folder becomes a project and stays its folder. A folder must hold
- * a .tex file, a cloned repository needn't (requireTex).
+ * Open folder, New project ▸ Existing folder: the project using the folder (see linkedProject),
+ * or else a new project whose folder it stays, with `main` as its main document if that is one of
+ * the candidates (else the likeliest). With `create` false: null and the candidates, likeliest
+ * first (the dialog asks first). A new project's folder must hold a .tex file, a cloned
+ * repository needn't (requireTex).
  */
-export async function open(userId, path, { requireTex = true } = {}) {
+export async function open(
+  userId,
+  path,
+  { requireTex = true, create = true, main } = {}
+) {
   const folder = await realPath(path)
   if (!(await isFolder(folder))) throw new FolderError('folder_not_found', path)
   const linked = await linkedProject(folder)
@@ -863,11 +975,13 @@ export async function open(userId, path, { requireTex = true } = {}) {
   const mtimes = Object.fromEntries(
     Object.entries(stats).map(([path, stat]) => [path, stat.mtime])
   )
-  const { path: main } =
+  const { path: likeliest, candidates } =
     await ProjectRootDocManager.promises.findRootDocFileFromDirectory(
       folder,
       mtimes
     )
+  if (!create) return { projectId: null, mains: candidates }
+  if (!candidates.includes(main)) main = likeliest
   const project =
     await ProjectUploadManager.promises.createProjectFromDirectory(
       userId,
@@ -878,6 +992,7 @@ export async function open(userId, path, { requireTex = true } = {}) {
         requireTex,
         stripTopLevel: false,
         mtimes,
+        main,
         keep: path => mirrored(path, pdfOf(main)),
       }
     )
@@ -887,6 +1002,36 @@ export async function open(userId, path, { requireTex = true } = {}) {
     logger.warn({ err: error, projectId: project._id }, 'folder sync failed')
   )
   return { projectId: project._id }
+}
+
+/**
+ * Open folder ▸ an existing project takes a folder no project uses (its old folder stays where it
+ * is). A folder holding files is the project from then on: the base is the project as it is, so
+ * the project follows the folder and History keeps what that drops. Such a folder must hold a
+ * .tex file, as a new project's does. An empty folder gets the project's files (an empty base).
+ */
+export async function attach(projectId, path) {
+  const folder = await realPath(path)
+  if (!(await isFolder(folder))) throw new FolderError('folder_not_found', path)
+  if (await linkedProject(folder))
+    throw new FolderError('folder_overlaps_project', folder)
+  const { side } = await listDisk(folder, null, Settings.maxEntitiesPerProject)
+  const held = Object.keys(side).filter(path => side[path].type !== 'dir')
+  if (held.length && !held.some(path => /\.tex$/i.test(path)))
+    throw new NoTexFileError()
+  await serialize(projectId, async () => {
+    const state = liveOf(projectId)
+    const project = await ProjectGetter.promises.getProject(projectId, {
+      rootFolder: 1,
+      rootDoc_id: 1,
+    })
+    const files = held.length ? (await listProject(project, state)).side : {}
+    unwatch(projectId) // the old folder's watchers would hold the new one's names
+    await saveLink(projectId, { folder, files })
+    state.folder = folder // a run before ensure's watches the new folder, not the old
+  })
+  await ensure(projectId)
+  return { projectId }
 }
 
 /** File ▸ Show project folder: null when there is none (yet), or it is gone. */
@@ -909,24 +1054,19 @@ export async function saveOutput(projectId, userId, compile) {
   for (const [name, path] of outputs) {
     const output = compile.outputFiles?.find(file => file.path === name)
     if (!output) continue
-    const abs = Path.join(state.folder, path)
-    const partial = Path.join(
-      Path.dirname(abs),
-      `.${Path.basename(abs)}.partial`
-    )
     try {
-      const stream = await ClsiManager.promises.getOutputFileStream(
-        projectId,
-        userId,
-        compile.clsiServerId,
-        output.build ?? compile.buildId,
-        name
-      )
-      await pipeline(stream, createWriteStream(partial))
-      await fs.rename(partial, abs)
+      await replaceFile(Path.join(state.folder, path), async partial => {
+        const stream = await ClsiManager.promises.getOutputFileStream(
+          projectId,
+          userId,
+          compile.clsiServerId,
+          output.build ?? compile.buildId,
+          name
+        )
+        await pipeline(stream, createWriteStream(partial))
+      })
     } catch (error) {
       logger.warn({ err: error, projectId, path }, 'compile output not saved')
-      await fs.rm(partial, { force: true })
     }
   }
 }
@@ -943,6 +1083,7 @@ export default {
   ensure,
   newFolder,
   open,
+  attach,
   folderOf,
   saveOutput,
 }

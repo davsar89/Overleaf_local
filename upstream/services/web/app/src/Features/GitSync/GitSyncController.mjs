@@ -1,5 +1,5 @@
-// Desktop: the Git sync routes (GitSyncManager), New project ▸ Open folder and File ▸ Show
-// project folder (FolderLink). Slow operations (open folder, clone, sync, switch branch, test
+// Desktop: the Git sync routes (GitSyncManager), Open folder and File ▸ Show project folder
+// (FolderLink). Slow operations (open or take a folder, clone, sync, switch branch, test
 // connection) run as jobs: the POST answers { jobId } at once and GET /git/job/:id gives the
 // phase, then the result or the error; one job per project (or per user for a new project) at a
 // time.
@@ -122,12 +122,35 @@ function clone(req, res) {
   )
 }
 
-const folderSchema = z.object({ body: z.object({ path: folder }) })
+// create: false: a folder no project uses gives { projectId: null, mains } (the dialog asks
+// first); main: the new project's main document, one of those
+const folderSchema = z.object({
+  body: z.object({
+    path: folder,
+    create: z.boolean().optional(),
+    main: folder.optional(),
+  }),
+})
 function openFolder(req, res) {
   const { body } = parseReq(req, folderSchema)
   const userId = SessionManager.getLoggedInUserId(req.session)
   startJob(req, res, `new:${userId}`, () =>
-    FolderLinkManager.open(userId, body.path.trim())
+    FolderLinkManager.open(userId, body.path.trim(), {
+      create: body.create !== false,
+      main: body.main,
+    })
+  )
+}
+
+// Open folder ▸ an existing project takes the folder
+const useFolderSchema = z.object({
+  params: z.object({ Project_id: z.string() }),
+  body: z.object({ path: folder }),
+})
+function useFolder(req, res) {
+  const { params, body } = parseReq(req, useFolderSchema)
+  startJob(req, res, params.Project_id, () =>
+    FolderLinkManager.attach(params.Project_id, body.path.trim())
   )
 }
 
@@ -220,6 +243,7 @@ async function showFolder(req, res) {
 export default {
   clone,
   openFolder,
+  useFolder,
   getJob,
   getInfo: expressify(getInfo),
   incoming: expressify(incoming),

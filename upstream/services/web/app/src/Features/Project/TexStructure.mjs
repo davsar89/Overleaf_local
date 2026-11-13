@@ -75,17 +75,18 @@ const documentClass = text =>
     .trim()
 
 /**
- * The main document's path, or null when no .tex file has a \documentclass. Files another one
- * includes, subfiles children and files pointing elsewhere with "% !TEX root" are out;
- * standalone figures only when nothing else is left. The rest are scored: looks like a full
- * document (title, abstract, sections, bibliography), includes other files, longer, a name like
- * main/paper, shallow, newest.
+ * The paths that may be the main document, likeliest first (none when no .tex file has a
+ * \documentclass). Files another one includes, subfiles children and files pointing elsewhere
+ * with "% !TEX root" are out; standalone figures only when nothing else is left, supplements
+ * only when no manuscript is, and only the declared roots when there are some. The rest are
+ * scored: looks like a full document (title, abstract, sections, bibliography), includes other
+ * files, longer, a name like main/paper, shallow, newest.
  */
-export function pickRootDoc(files) {
+export function rankRootDocs(files) {
   const paths = new Set(files.map(file => file.path))
   const tex = files.filter(file => TEX_FILE.test(file.path))
   const withClass = tex.filter(file => documentClass(file.content) != null)
-  if (withClass.length === 0) return null
+  if (withClass.length === 0) return []
 
   const children = new Set()
   const rootTargets = new Set()
@@ -181,8 +182,12 @@ export function pickRootDoc(files) {
         b.score - a.score ||
         depth(a.file) - depth(b.file) ||
         a.file.path.localeCompare(b.file.path)
-    )[0].file.path
+    )
+    .map(({ file }) => file.path)
 }
+
+/** The main document's path (rankRootDocs), or null. */
+export const pickRootDoc = files => rankRootDocs(files)[0] ?? null
 
 /**
  * Every path in the file tree's Auto order: the main document, then the .tex files it pulls in

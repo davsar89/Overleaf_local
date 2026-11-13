@@ -13,4 +13,10 @@ for (const rule of config.module.rules) {
   if (rule.test instanceof RegExp) { const test=rule.test; rule.test=file=>test.test(normalize(file)) }
   if (Array.isArray(rule.exclude)) rule.exclude=rule.exclude.map(item=>item instanceof RegExp ? file=>item.test(normalize(file)) : item)
 }
-module.exports = {...config, mode:'development', devtool:'source-map', optimization:{...config.optimization,minimize:false}}
+// Installers get the production build (React's production code, minified; no source maps, which
+// aren't shipped). The watcher (--watch) keeps the development build. The minifiers' workers are
+// PnP subprocesses too: on Windows they run in the build process.
+for (const minimizer of config.optimization.minimizer) minimizer.options.parallel = process.platform !== 'win32'
+module.exports = process.argv.includes('--watch')
+  ? {...config, mode:'development', devtool:'source-map', optimization:{...config.optimization,minimize:false}}
+  : {...config, devtool:false}
