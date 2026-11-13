@@ -21,11 +21,11 @@ for image in "${images[@]}"; do
   name=overleaf-desktop-deb-check-${image//[:.]/-}
   docker rm -f "$name" >/dev/null 2>&1 || true
   # seccomp=unconfined lets Chromium's sandbox create its namespaces, as on a desktop. The app's
-  # installs, the repacked update and the test user's files stay in memory (at most 12 GB, about
-  # 9 GB at the peak): four 3 GB installs and a repack per image, written to the disk, stalled
-  # the desktop's own writes for seconds. Nor need dpkg sync each file in a throwaway system
-  # (those syncs once kept a new terminal from opening for 20 s). Two CPUs: a container's share
-  # is otherwise that of the user's whole session. The check reads at idle disk priority.
+  # installs, the repacked update and the test user's files stay in memory (at most 12 GB; 10.8 GB
+  # at the peak): four 3 GB installs and a repack per image, written to the disk, stalled the
+  # desktop's own writes for seconds. Nor need dpkg sync each file in a throwaway system (those
+  # syncs once kept a new terminal from opening for 20 s). Two CPUs: a container's share is
+  # otherwise that of the user's whole session. The check reads at idle disk priority.
   docker run -d --name "$name" --memory 12g --memory-swap 12g --cpus 2 --tmpfs /opt:exec,suid --tmpfs /tmp:exec --tmpfs /home:exec --security-opt seccomp=unconfined "${mounts[@]}" "$image" sleep infinity >/dev/null
   docker exec "$name" sh -c 'echo force-unsafe-io >/etc/dpkg/dpkg.cfg.d/unsafe-io'
   echo "== $image: $deb"
@@ -68,22 +68,26 @@ user "$node" "$server/scripts/stop.mjs" | tail -1
 # As root: the TeX check writes its documents next to the scripts, inside /opt.
 "$node" "$server/scripts/check-tex.mjs" | sed 's/^/  /'
 
-# The same version again, with no one to ask: refused, and the app is left as it was.
+# The same version again, with no one to ask: refused, and the app is left as it was. Each check
+# below is a command of its own: set -e ignores a failure inside an && list.
 if dpkg -i "$deb" >/tmp/same.log 2>&1; then echo 'same version was overwritten without consent'; exit 1; fi
-grep -q 'Nothing has been changed' /tmp/same.log && dpkg -s local-overleaf-desktop | grep -q '^Status: install ok installed' && [ -x /usr/bin/local-overleaf-desktop ]
+grep -q 'stays installed' /tmp/same.log; [ "$(dpkg-query -W -f='${Status}' local-overleaf-desktop)" = 'install ok installed' ]; [ -x /usr/bin/local-overleaf-desktop ]
 echo 'same version: refused without consent'
 echo 'local-overleaf-desktop local-overleaf-desktop/overwrite boolean true' | debconf-set-selections
-dpkg -i "$deb" >/dev/null && echo 'same version: overwritten once confirmed'
-# An update: this package with a higher version installs without being asked to confirm.
-dpkg-deb -R "$deb" /tmp/next && sed -i 's/^Version: .*/&.1/' /tmp/next/DEBIAN/control && dpkg-deb -Znone -b /tmp/next /tmp/next.deb >/dev/null && rm -rf /tmp/next
-dpkg -i /tmp/next.deb >/dev/null && rm /tmp/next.deb && echo "updated to $(dpkg-query -W -f='${Version}' local-overleaf-desktop)"
+dpkg -i "$deb" >/dev/null; echo 'same version: overwritten once confirmed'
+# An update: this package with a higher version installs without being asked to confirm. dpkg-deb
+# keeps the packed data beside the package it writes: uncompressed, the two and the unpacked tree
+# beside the installed app filled the 12 GB.
+dpkg-deb -R "$deb" /tmp/next; sed -i 's/^Version: .*/&.1/' /tmp/next/DEBIAN/control
+dpkg-deb -Zzstd -z1 -b /tmp/next /tmp/next.deb >/dev/null; rm -rf /tmp/next
+dpkg -i /tmp/next.deb >/dev/null; rm /tmp/next.deb; echo "updated to $(dpkg-query -W -f='${Version}' local-overleaf-desktop)"
 start
 user "$node" -e "fetch('http://localhost:8784/project/$project').then(r=>{console.log('project from before the update: HTTP '+r.status);process.exit(r.status===200?0:1)})"
 if dpkg -i "$deb" >/tmp/running.log 2>&1; then echo 'replaced while running'; exit 1; fi
-grep -q 'is running' /tmp/running.log && echo 'while the app runs: refused'
+grep -q 'is running' /tmp/running.log; echo 'while the app runs: refused'
 user "$node" "$server/scripts/stop.mjs" | tail -1
-if dpkg -i "$deb" >/dev/null 2>&1; then echo 'downgraded without consent'; exit 1; fi
-echo 'downgrade: refused without consent'
+if dpkg -i "$deb" >/tmp/downgrade.log 2>&1; then echo 'downgraded without consent'; exit 1; fi
+grep -q 'stays installed' /tmp/downgrade.log; echo 'downgrade: refused without consent'
 
 # The window, as a desktop user starts it.
 cd /home/tester

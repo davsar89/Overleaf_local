@@ -157,7 +157,8 @@ npm run dist                                # dist\Local Overleaf Desktop Setup 
 
 ### Ubuntu installer (.deb)
 
-Needs Docker (on Windows, Docker Desktop with WSL 2).
+Needs Docker with 12 GB of memory (on Windows, Docker Desktop with WSL 2): both scripts keep
+their bulk in memory, which spares the disk.
 
 ```bash
 bash scripts/build-deb.sh     # dist/local-overleaf-desktop_<version>_amd64.deb

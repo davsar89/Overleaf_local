@@ -1,6 +1,6 @@
 # Validation record
 
-## 0.2.4 faster pdfLaTeX passes, from the 0.2.2 review (2026-11-13)
+## 0.2.4 faster pdfLaTeX passes (from the 0.2.2 review), packaging that spares the desktop (2026-11-13)
 
 An outside review of 0.2.2's recompile path (`local-overleaf-desktop-0.2.2-review.md` and its
 patches, not committed) was checked against the code. Its claims were measured on the test
@@ -58,6 +58,49 @@ throughout.
   - Mutations: without the guard, the latexmkrc case fails (3, not 9). Without the `-e`, the
     default case fails (9, not 3).
   - The dev server's CLSI no longer listens on 3048 or 3049.
+- **Packaging that spares the desktop.** A new terminal took 20 s or more to open while
+  `check-deb.sh` ran. A watchdog timed a new interactive shell every 15 s, and a 4 KB write
+  and fsync (a save) every second on the same disk: a SATA SSD without DRAM cache, 76% full,
+  ext4. At rest a shell takes 1.8–2.0 s and a save 7–20 ms. What stalls this disk:
+  - dpkg syncs each file it unpacks, and check-deb unpacked the 3 GB app four times per image.
+    Without those syncs (`force-unsafe-io`, in the throwaway containers only), shells stayed
+    at 1.8–2.5 s.
+  - Writing GBs at full speed. 5.5 GB at 110 MB/s kept saves under 0.43 s, but by 9 GB in
+    3.3 minutes a save took 8.5 s and a shell 9.5 s, and the disk took 3–10 minutes to
+    recover. At 20 MB/s it copied 12 GB with saves at 9–11 ms median, 0.2 s at most.
+  - A Docker write limit (`--device-write-bps`, 50 MB/s) made saves worse: 1–7 s, and 23 s for
+    one 3 GB file. The writes it holds back hold up the shared journal. Dropped.
+  - Reading at full speed: the build's TeX check read 88 MB/s, and saves took 2.5–4 s.
+  - Deleting many files: 60,000 of the build's in 25 s made a save take 6.5 s. For about 30
+    minutes after, the disk was slow on its own (flushes averaging up to 0.6 s, with almost
+    nothing written).
+- So the bulk stays in memory, and what reaches the disk is paced:
+  - check-deb installs into tmpfs (`/opt`, `/tmp`, `/home`) and mounts the baseline
+    installer instead of copying it in.
+  - The build stages and packs the app in `/tmp` (tmpfs; 9.5 GB at the peak, under its 12 GB
+    limit), copies the .deb out at 20 MB/s, sends only the Yarn archives its container lacks,
+    and stops the container when done.
+  - Each container gets two CPUs and reads at idle priority.
+- Results, with the watchdog:
+  - The build. With staging and the .deb on the disk, saves reached 5.1 s at its end. In
+    memory, they stayed under 75 ms through staging, packing and the copy out. One spike
+    remains, 1.9 s during webpack, as the disk came out of that slow spell. Shells: 2.0–3.2 s.
+  - check-deb, both images (13 minutes): saves at 5 ms median, over 1 s five times (2.2 s at
+    most); shells at 2.0 s median, 2.3 s at most. Memory peaked at 10.8 GB of the 12 (each
+    in-memory folder at most: `/opt` 6.3 GB, `/tmp` 5.9 GB, the test user's home 1.8 GB).
+  - Installing it here with apt (50 s, without dpkg's per-file syncs): saves at 8 ms median,
+    once 2.7 s; shells 1.8–1.9 s.
+- In its first run in memory, check-deb's update step failed and the check passed. Its repack
+  (`dpkg-deb -Znone -b`, which keeps a temporary copy of the packed data too) filled the 12 GB.
+  dpkg-deb was killed, `dpkg -i` failed on the truncated package, and `&&` lists let the check
+  go on: set -e ignores a failure inside one. The repack is compressed now, every check is a
+  command of its own, and the downgrade check requires the guard's message, not just a
+  failure.
+- Installer: `scripts/build-deb.sh` (1.54 GB, 3.0 GB installed), then `scripts/check-deb.sh`
+  with 0.2.3 as the baseline passed on Ubuntu 22.04 and 24.04: the real upgrade kept the
+  project and its main document; `check.mjs` (23), the main-document, folder (14), Git (12)
+  and TeX (11 compiles) checks; the same-version, update, downgrade and running-app guards; the
+  window. The workstation runs 0.2.4, installed over 0.2.3, and the paper's project opens.
 
 ## 0.2.3 Open folder: one project per folder (2026-11-13)
 
