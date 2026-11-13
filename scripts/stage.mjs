@@ -68,7 +68,7 @@ fs.cpSync(path.join(root,'runtime'),path.join(stage,'runtime'),{recursive:true,v
  // Linux Node: headers, docs, and npm's links into the dropped node_modules
  if(/node\/[^/]+\/(include|share)(\/|$)/.test(rel)||/node\/[^/]+\/bin\/(npm|npx|corepack)$/.test(rel))return false
  if(/perl\/(cpan|data)(\/|$)/.test(rel))return false
- if(/perl\/c\/(lib|include|share)(\/|$)/.test(rel))return false
+ if(/perl\/c\/(lib|include|share|x86_64-w64-mingw32|libexec)(\/|$)/.test(rel))return false
  if(/perl\/c\/bin\/[^/]+$/.test(rel)&&!rel.endsWith('.dll'))return false
  if(/tex\/texmfs\/data\/miktex\/(log|tmp)(\/|$)/.test(rel))return false
  if(/tex\/texmfs\/(config|data)\/fontconfig(\/|$)/.test(rel)||/tex\/texmfs\/data\/luatex-cache(\/|$)/.test(rel))return false

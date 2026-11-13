@@ -222,6 +222,14 @@ async function listDisk(
   const stats = {}
   const empty = []
   const unread = []
+  // Git for Windows can check out symlinks as ordinary text files.
+  const links = new Set()
+  if (process.platform === 'win32') {
+    const index = await git(folder, ['ls-files', '--stage', '-z']).catch(() => null)
+    for (const entry of index?.stdout.toString('utf8').split('\0') || []) {
+      if (entry.startsWith('120000 ')) links.add(entry.slice(entry.indexOf('\t') + 1))
+    }
+  }
   async function walk(dir) {
     before(dir)
     let entries
@@ -236,6 +244,7 @@ async function listDisk(
     if (entries.length === 0) empty.push(dir)
     for (const entry of entries) {
       const path = dir ? `${dir}/${entry.name}` : entry.name
+      if (links.has(path)) continue
       if (entry.isDirectory()) {
         if (managedDir(path)) await walk(path)
       } else if (entry.isFile() && mirrored(path, mainPdf)) {

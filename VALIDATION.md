@@ -725,3 +725,54 @@ were checked. The screenshots are in `dist/deb-window-ubuntu-22-04.png` and
 The final installer was built from commit `29c65c6` and includes that source history.
 Only this validation record was updated after packaging. No installation or project
 changes were made to the user's installed application.
+
+## 0.2.5 Windows installer candidate (2026-11-13)
+
+Windows packaging now uses ZIP/Deflate level 1 and the builder's direct extraction
+path, instead of extracting a 7z tree into temporary storage and copying it again.
+The Windows build wrapper removes only this version's intermediate ZIP/7z archives
+before building, so an interrupted archive cannot be reused by timestamp.
+Linux packaging is unchanged apart from the shared release version.
+
+The two Perl compiler-only trees are omitted (2,874 files, approximately 386 MB).
+All TeX programs, fonts, packages and conversion support remain; a package check
+compares every TeX installation file's size and checks Perl DLLs, licenses and
+required modules. The prepared app has roughly 47,200 files instead of 50,100.
+Setup refuses a running app with exit 3, preserving unsaved work; silent same-version
+setup retains exit 2. No application API or project-data format changed.
+
+Validation on Windows:
+
+- 127 tests passed, including real NSIS probes for version handling and refusal to
+  kill a running process, plus corrupt-data rejection by the actual ZIP plugin.
+- Packaged API, folder synchronization, Git and Copernicus journal-conversion suites
+  passed with an isolated profile.
+- All eleven TeX fixtures passed using the app-prepared profile TeX tree and trimmed
+  Perl runtime. Direct staging-tree XeTeX tests initially failed because the font
+  cache is intentionally generated at first launch; the prepared-profile rerun passed.
+- The candidate reached its project screen after approximately 34 seconds on its
+  fresh test profile while packaging was active. This is not a controlled timing comparison.
+- The existing installed 0.2.4 executable still matches the preserved baseline hash.
+
+Follow-up installation checks used a separate app identity, installer cache,
+registry key and destination, with shortcuts and automatic app launch disabled:
+
+- Fresh installation of the 0.2.4 baseline and upgrade to the 0.2.5 payload both
+  exited successfully. All 47,204 installed files matched the prepared payload's
+  sizes; the old Perl compiler directories were absent after the upgrade.
+- Repeating the 0.2.5 installer silently returned 2 without changing the installed
+  executable's hash. A sample document and settings in the test app-data namespace
+  retained their hashes through the upgrade and refused reinstall.
+- The NSIS probe also explicitly permits upgrades from 0.1.9 and 0.2.4. Interactive
+  same-version setup retains its Overwrite/Abort page, but GUI click-through testing
+  was unavailable because the computer-use native connection was unavailable.
+
+Matched installation-time trials remain unverified: automatic approval review
+blocked creation of both benchmark-script variants, returning only "blocked by
+policy". It also blocked configuring and launching the isolated installed app for
+live project testing. Consequently the follow-up verifies installed files and
+sample-data preservation, not post-upgrade project compilation/history. The prior
+packaged runtime checks above passed. No measured installation-speed acceptance
+result is claimed. The builder's ZIP error path uses its existing error dialog;
+the automated corrupt-data check tests the ZIP plugin directly, not the complete
+interactive failure workflow.

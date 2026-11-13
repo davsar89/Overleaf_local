@@ -23,13 +23,15 @@ Remaining conversion limits and manual workarounds: [REMAINING-LIMITATIONS.md](R
 
 ### Windows (x64)
 
-1. Run `Local Overleaf Desktop Setup <version>.exe` (0.85 GB, unsigned).
+1. Run `Local Overleaf Desktop Setup <version>.exe` (unsigned).
 2. Open **Local Overleaf Desktop** from the Start menu.
 
 - The first launch prepares a private TeX copy and font cache (about a minute).
 - Node, MongoDB, Redis, Nginx, MiKTeX and Perl come with the app; it doesn't use WSL or
   Docker.
 - A LaTeX package that isn't included is downloaded the first time a document uses it.
+- Updates keep projects and settings. Reinstalling the same version asks **Overwrite**
+  or **Abort**; close the app normally before running setup.
 
 ### Ubuntu 22.04 and newer (x64)
 
@@ -154,6 +156,10 @@ npm test
 npm run build:frontend
 npm run dist                                # dist\Local Overleaf Desktop Setup <version>.exe
 ```
+
+The Windows build uses low-compression ZIP and extracts directly into the installation
+folder. It omits Perl's compiler toolchain but keeps the complete TeX distribution.
+Close the app normally before installing an update; setup refuses to stop it for you.
 
 ### Ubuntu installer (.deb)
 

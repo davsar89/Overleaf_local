@@ -1,6 +1,18 @@
 !include nsDialogs.nsh
 !define /ifndef DM_SETDEFID 0x401
 
+!macro customCheckAppRunning
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+  ${If} $R0 == 0
+    ${IfNot} ${Silent}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Close ${PRODUCT_NAME} normally to save your work, then run setup again."
+    ${EndIf}
+    SetErrorLevel 3
+    Quit
+  ${EndIf}
+!macroend
+
 !macro ReadInstalledVersion
   ReadRegStr $0 SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "DisplayVersion"
   ReadRegStr $1 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "InstallLocation"
