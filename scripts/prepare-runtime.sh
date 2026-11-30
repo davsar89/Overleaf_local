@@ -2,8 +2,10 @@
 # Linux counterpart of prepare-runtime.ps1: fills runtime/ with Node, MongoDB, Redis,
 # Nginx and TeX Live, installs the Yarn and desktop dependencies, and checks TeX.
 # Redis, Nginx and native Yarn packages are compiled here and need this glibc or newer,
-# so build a .deb on the oldest Ubuntu it should run on (scripts/build-deb.sh uses 22.04).
+# so build a .deb on the oldest Ubuntu it should run on (scripts/build-deb.sh uses 20.04).
 # Needs: curl ca-certificates xz-utils perl gpg build-essential python3 git libpcre2-dev zlib1g-dev
+# libssl1.1 (20.04's, copied beside mongod), a C++20 compiler for Node 24's native packages (on 20.04
+# g++-10, given as CC/CXX),
 # libfontconfig1 (XeTeX links it) ghostscript (EPS figures, for the TeX check), and zstd for
 # npm run dist:linux
 set -euo pipefail
@@ -16,13 +18,19 @@ fetch() { # name url sha256
   echo "$3  downloads/$1" | sha256sum -c --quiet
 }
 fetch node-linux.tar.xz https://nodejs.org/dist/v24.20.0/node-v24.20.0-linux-x64.tar.xz 2f2c0da162318f0de47665410c7c8c2ed3d36c8f3105de4bbc61176c70a7cbf2
-fetch mongo-linux.tgz https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2204-8.0.32.tgz 41da8d92dde2896ebda278cf296ae86462da6b39eda81ce6ce4fb9ce819adb2e
+fetch mongo-linux.tgz https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2004-8.0.32.tgz db3533f4fdeeb9f590b2b4e8219007bc3d5ae65b5b5c843aecca3f730cf0eb41
 fetch redis.tar.gz https://download.redis.io/releases/redis-7.4.11.tar.gz 3c266ece0abd54ed3b1c912c6eb86b7508cf382cb690ee6649d3843f018f6357
 fetch nginx.tar.gz https://nginx.org/download/nginx-1.31.6.tar.gz 974ed5298a5e398e008704ed5db284e655fc270c596493dbccada452448fc9f1
 fetch yarn.tgz https://registry.npmjs.org/@yarnpkg/cli-dist/-/cli-dist-4.18.0.tgz 606e7e2dfc8bcc24e1b3a70a1043288a271ad2cc71cf42248fadc25f5938a497
 
 [ -d runtime/node/node-v24.20.0-linux-x64 ] || { mkdir -p runtime/node && tar -xJf downloads/node-linux.tar.xz -C runtime/node; }
-[ -d runtime/mongo/mongodb-linux-x86_64-ubuntu2204-8.0.32 ] || { mkdir -p runtime/mongo && tar -xzf downloads/mongo-linux.tgz -C runtime/mongo; }
+[ -d runtime/mongo/mongodb-linux-x86_64-ubuntu2004-8.0.32 ] || { mkdir -p runtime/mongo && tar -xzf downloads/mongo-linux.tgz -C runtime/mongo; }
+# MongoDB's 20.04 build links OpenSSL 1.1, which 22.04 and newer don't carry: 20.04's copy goes in
+# its lib folder, which start.mjs gives mongod as LD_LIBRARY_PATH (Mongo uses no TLS here).
+if [ ! -f runtime/mongo/mongodb-linux-x86_64-ubuntu2004-8.0.32/lib/libssl.so.1.1 ]; then
+  mkdir -p runtime/mongo/mongodb-linux-x86_64-ubuntu2004-8.0.32/lib
+  cp -L /usr/lib/x86_64-linux-gnu/libssl.so.1.1 /usr/lib/x86_64-linux-gnu/libcrypto.so.1.1 runtime/mongo/mongodb-linux-x86_64-ubuntu2004-8.0.32/lib/
+fi
 [ -f runtime/yarn/package/bin/yarn.js ] || { mkdir -p runtime/yarn && tar -xzf downloads/yarn.tgz -C runtime/yarn; }
 if [ ! -x runtime/redis/redis-7.4.11/redis-server ]; then
   build=$(mktemp -d) && tar -xzf downloads/redis.tar.gz -C "$build"

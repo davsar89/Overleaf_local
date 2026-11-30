@@ -3,7 +3,15 @@
 
 !macro customCheckAppRunning
   !insertmacro IS_POWERSHELL_AVAILABLE
-  !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+  ${If} $IsPowerShellAvailable == 0
+    ; electron-builder's FIND_PROCESS tests the matches' .Count, which Windows PowerShell leaves
+    ; empty when a single process matches (a CimInstance): one process left running went unseen.
+    ; @() makes it a list, which counts one too.
+    nsExec::Exec `"$PowerShellPath" -C "if (@(Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR', 'CurrentCultureIgnoreCase')}).Count -gt 0) { exit 0 } else { exit 1 }"`
+    Pop $R0
+  ${Else}
+    !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+  ${EndIf}
   ${If} $R0 == 0
     ${IfNot} ${Silent}
       MessageBox MB_OK|MB_ICONEXCLAMATION "Close ${PRODUCT_NAME} normally to save your work, then run setup again."

@@ -440,9 +440,11 @@ PDF and image tools, scientific classes, graphics and common fonts.
   Git bundle with its whole history (about 45 MB), and edits not committed as
   `uncommitted.patch` (untracked files stay out). Both are checked as they're made; the README
   says how to start again from them.
-- **Ubuntu.** Redis, Nginx and the native Yarn packages are compiled in Ubuntu 22.04,
-  so they need only its glibc. The `.deb` is compressed with zstd, which 22.04's dpkg
-  reads (packaging takes 1 minute; xz took 16).
+- **Ubuntu.** Redis, Nginx and the native Yarn packages are compiled in Ubuntu 20.04
+  (with g++-10: Node 24's headers need C++20), so they need only its glibc. MongoDB is its
+  20.04 build; it links OpenSSL 1.1, which 22.04 and newer don't carry, so 20.04's copy ships
+  in its `lib` folder and `start.mjs` gives mongod that folder only. The `.deb` is compressed
+  with zstd, which 20.04's dpkg reads (packaging takes 1 minute; xz took 16).
 - **Cleaning up.** `powershell -File scripts/cleanup.ps1 -CheckOnly` lists the temporary
   build folders; `-Apply` removes them. It keeps source, runtimes, release installers and
   the installed workspace. Close the app and finish builds first.
@@ -564,8 +566,8 @@ counter, above 1 only when numbered.
 **`node scripts/check-example.mjs`** creates the "Local images example" project, checks its
 three image files are exported, and compiles it.
 
-**`bash scripts/check-deb.sh`** installs the `.deb` with apt in clean Ubuntu 22.04 and 24.04
-containers, in memory rather than on the disk (Docker needs 12 GB), and, as a normal user:
+**`bash scripts/check-deb.sh`** installs the `.deb` with apt in clean Ubuntu 20.04, 22.04 and
+24.04 containers, in memory rather than on the disk when Docker has 14 GB, and, as a normal user:
 
 - runs the HTTP, main-document, folder and Git checks against the installed app, and every
   TeX check from `/opt/Local Overleaf Desktop` (a path with spaces);

@@ -13,7 +13,7 @@
   },
   "linux":{
     "node":"node/node-v24.20.0-linux-x64/bin/node",
-    "mongo":"mongo/mongodb-linux-x86_64-ubuntu2204-8.0.32/bin/mongod",
+    "mongo":"mongo/mongodb-linux-x86_64-ubuntu2004-8.0.32/bin/mongod",
     "redis":"redis/redis-7.4.11/redis-server",
     "redisCli":"redis/redis-7.4.11/redis-cli",
     "nginx":"nginx/nginx-1.31.6/nginx"

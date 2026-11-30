@@ -208,7 +208,10 @@ try {
   const migrations=path.join(upstream,'tools/migrations'),applied=path.join(profile,'migrations-applied.txt')
   const list=fs.readdirSync(migrations).filter(name=>/^\d+_.+\.mjs$/.test(name)).join('\n')
   const migrate=!fs.existsSync(applied)||fs.readFileSync(applied,'utf8')!==list
-  launch('mongo',binary('mongo'),['--bind_ip',host,'--port','27017','--dbpath',path.join(profile,'mongo'),'--replSet','overleaf'])
+  // Linux: MongoDB's Ubuntu 20.04 build links OpenSSL 1.1, which 22.04 and newer no longer
+  // carry: the copy from 20.04 ships beside it, in its lib folder.
+  const mongoLib=path.join(path.dirname(binary('mongo')),'../lib')
+  launch('mongo',binary('mongo'),['--bind_ip',host,'--port','27017','--dbpath',path.join(profile,'mongo'),'--replSet','overleaf'],win?{}:{env:{...env,LD_LIBRARY_PATH:[mongoLib,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')}})
   // Redis fsyncs its log once a second, in the background: fsyncing each write froze the editor
   // for seconds while the disk was busy (13 s measured); a power cut may lose the last 1-2 s.
   launch('redis',binary('redis'),['--bind',host,'--port','6379','--dir',forward(path.join(profile,'redis')),'--appendonly','yes','--appendfsync','everysec'])

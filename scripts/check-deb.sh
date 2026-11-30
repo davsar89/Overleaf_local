@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the .deb with apt in clean Ubuntu containers (22.04 and 24.04 by default) and
+# Installs the .deb with apt in clean Ubuntu containers (20.04, 22.04 and 24.04 by default) and
 # checks the installed app as a normal user: the services start from /opt, the HTTP check
 # passes (compile, SyncTeX, history, latexindent, template switch), a project's folder and the
 # editor follow each other, Git sync works with the system git, and every TeX check passes from
@@ -8,15 +8,17 @@
 # version is refused unless confirmed, an update installs and keeps the projects, a
 # downgrade is refused, and nothing is replaced while the app runs. Last, the Electron
 # window opens the editor (Xvfb; screenshot in dist/). Run scripts/build-deb.sh first.
-#   bash scripts/check-deb.sh [ubuntu:22.04 ubuntu:24.04 ...]
+#   bash scripts/check-deb.sh [ubuntu:20.04 ubuntu:22.04 ubuntu:24.04 ...]
 # Set OVERLEAF_BASELINE_DEB to additionally test upgrading a real older installer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1 # Git Bash on Windows would rewrite the /opt paths below
 mounts=(-v "$(pwd -W 2>/dev/null || pwd)/dist:/dist:ro") # Docker Desktop wants C:/... for a mount
 [ -z "${OVERLEAF_BASELINE_DEB:-}" ] || mounts+=(-v "$(cd "$(dirname "$OVERLEAF_BASELINE_DEB")" && (pwd -W 2>/dev/null || pwd))/$(basename "$OVERLEAF_BASELINE_DEB"):/tmp/baseline.deb:ro")
-deb=$(basename "$(ls dist/local-overleaf-desktop_*_amd64.deb | tail -1)")
-images=("$@"); [ ${#images[@]} -gt 0 ] || images=(ubuntu:22.04 ubuntu:24.04)
+deb=$(basename "$(ls -v dist/local-overleaf-desktop_*_amd64.deb | tail -1)")
+# Docker with less memory (a capped WSL 2 VM) keeps those folders on the container's disk instead.
+tmpfs=(); [ "$(docker info --format '{{.MemTotal}}')" -lt 14000000000 ] || tmpfs=(--tmpfs /opt:exec,suid --tmpfs /tmp:exec --tmpfs /home:exec)
+images=("$@"); [ ${#images[@]} -gt 0 ] || images=(ubuntu:20.04 ubuntu:22.04 ubuntu:24.04)
 for image in "${images[@]}"; do
   name=overleaf-desktop-deb-check-${image//[:.]/-}
   docker rm -f "$name" >/dev/null 2>&1 || true
@@ -26,7 +28,7 @@ for image in "${images[@]}"; do
   # desktop's own writes for seconds. Nor need dpkg sync each file in a throwaway system (those
   # syncs once kept a new terminal from opening for 20 s). Two CPUs: a container's share is
   # otherwise that of the user's whole session. The check reads at idle disk priority.
-  docker run -d --name "$name" --memory 12g --memory-swap 12g --cpus 2 --tmpfs /opt:exec,suid --tmpfs /tmp:exec --tmpfs /home:exec --security-opt seccomp=unconfined "${mounts[@]}" "$image" sleep infinity >/dev/null
+  docker run -d --name "$name" --memory 12g --memory-swap 12g --cpus 2 "${tmpfs[@]}" --security-opt seccomp=unconfined "${mounts[@]}" "$image" sleep infinity >/dev/null
   docker exec "$name" sh -c 'echo force-unsafe-io >/etc/dpkg/dpkg.cfg.d/unsafe-io'
   echo "== $image: $deb"
   docker exec -i -e deb="/dist/$deb" "$name" ionice -c 3 bash -s <<'EOF'

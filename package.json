@@ -1,6 +1,6 @@
 {
   "name": "local-overleaf-desktop",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "private": true,
   "description": "Overleaf Community Edition running locally on Windows and Linux",
   "author": "Local Overleaf Desktop contributors",
@@ -116,7 +116,6 @@
         "libsm6",
         "libice6",
         "libcurl4t64 | libcurl4",
-        "libssl3t64 | libssl3",
         "libpcre2-8-0",
         "zlib1g"
       ],

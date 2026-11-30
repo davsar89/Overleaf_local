@@ -33,10 +33,10 @@ Remaining conversion limits and manual workarounds: [REMAINING-LIMITATIONS.md](R
 - Updates keep projects and settings. Reinstalling the same version asks **Overwrite**
   or **Abort**; close the app normally before running setup.
 
-### Ubuntu 22.04 and newer (x64)
+### Ubuntu 20.04 and newer (x64)
 
 ```bash
-sudo apt install ./local-overleaf-desktop_0.2.4_amd64.deb
+sudo apt install ./local-overleaf-desktop_0.2.10_amd64.deb
 ```
 
 Then open **Local Overleaf Desktop** from the applications menu, or run
@@ -174,15 +174,16 @@ Close the app normally before installing an update; setup refuses to stop it for
 
 ### Ubuntu installer (.deb)
 
-Needs Docker with 12 GB of memory (on Windows, Docker Desktop with WSL 2): both scripts keep
-their bulk in memory, which spares the disk.
+Needs Docker (on Windows, Docker Desktop with WSL 2). With 14 GB of memory or more, both scripts
+keep their bulk in memory, which spares the disk; with less, it stays on the container's disk.
 
 ```bash
 bash scripts/build-deb.sh     # dist/local-overleaf-desktop_<version>_amd64.deb
-bash scripts/check-deb.sh     # installs it in clean Ubuntu 22.04 and 24.04, and checks it
+bash scripts/check-deb.sh     # installs it in clean Ubuntu 20.04, 22.04 and 24.04, and checks it
 ```
 
-- It builds in an Ubuntu 22.04 container, so the package runs on 22.04 and newer.
+- It builds in an Ubuntu 20.04 container, so the package runs on 20.04 and newer. MongoDB is
+  its 20.04 build, with 20.04's OpenSSL 1.1 beside it (newer Ubuntu releases no longer carry it).
 - The container is kept, so a rebuild repeats only what changed; `--clean` starts over.
 - On Ubuntu itself, the same steps are `bash scripts/prepare-runtime.sh` (the apt packages
   it needs are listed at its top), `npm run build:frontend` and `npm run dist:linux`.
