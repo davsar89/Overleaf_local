@@ -1,5 +1,52 @@
 # Validation record
 
+## 0.2.10: Ubuntu 20.04 and newer; Git sync with older Git; setup sees one app process left running (2026-12-01)
+
+- **Ubuntu 20.04.** The `.deb` builds in an Ubuntu 20.04 container (g++-10: Node 24's headers
+  need C++20, which 20.04's g++ 9 rejects). MongoDB is its Ubuntu 20.04 build of 8.0.32
+  (published SHA-256 checked), with 20.04's OpenSSL 1.1 (1.1.1f-1ubuntu2.24) in its `lib`
+  folder, given to mongod alone: 22.04 and newer no longer carry it, and the `libssl3`
+  dependency goes. Probed first in clean containers: that mongod starts and listens on 20.04,
+  22.04 and 24.04; Electron 44 needs glibc 2.25 at most; 20.04's dpkg (1.19.7ubuntu3.2) reads
+  zstd.
+- **Git 2.25 (20.04's), found by check-deb on 20.04:**
+  - Sync staged with `git add --pathspec-from-file` (Git 2.26) and Set up Git ran
+    `git init --initial-branch` (2.28). The paths now go as arguments in batches below Windows'
+    command-line limit; HEAD is pointed at `main` after `init`.
+  - merge-recursive, Git's default before 2.34, aborted a merge of a remote with its own history
+    ("add_cacheinfo failed to refresh for path 'data.csv'; merge aborting"), leaving that side's
+    files untracked, when the merged `.gitattributes` changed the line endings of a file both
+    sides added. Reproduced 3 times of 3 on the installed app. With Git before 2.34, line-ending
+    conversion is off while merging (`* -text` appended to the repository's `info/attributes`,
+    then restored); then 3 times of 3 passed, with no override or `~merged` file left behind.
+  - check-git names its test remotes' HEAD and the collaborator's branch `main` directly: Git
+    before 2.28 ignores `init.defaultBranch`.
+- **Setup's running-app check** (`config/installer.nsh`) used electron-builder's `.Count` of the
+  matching processes, which Windows PowerShell leaves empty for a single one (a CimInstance):
+  one app process left running went unseen, and `npm test`'s installer test failed on this PC.
+  It now counts `@(...)`.
+- **Docker with less memory:** build-deb.sh and check-deb.sh keep their bulk on the container's
+  disk when Docker has under 14 GB (this PC: 6, then 12 GB).
+- **Checks**, from commit 8bcc896:
+  - `npm test`: 145 passed.
+  - `bash scripts/check-deb.sh ubuntu:20.04 ubuntu:22.04 ubuntu:24.04 ubuntu:26.04`: passed on
+    all four. On each: the HTTP check (23 steps), main document, folder and Git checks, the TeX
+    checks (68 ok, 0 failed in all), the same version refused then overwritten once confirmed,
+    an update keeping a project, a refusal while running, a downgrade refused, and the window
+    (`dist/deb-window-ubuntu-*.png`).
+  - Windows, this PC: 0.2.5 installed with its profile (2 projects) was updated to 0.2.10
+    (silent setup), then that build was replaced by the final one (uninstall keeping the
+    profile, install: 275 s). On a fresh profile, the installed app passed the HTTP check (23
+    steps), check-main-document, check-folder (13) and check-git (12, Git for Windows). The
+    real profile then opened with both projects (migrations 43 ms, ready in 44 s).
+- **Installers:**
+  - `Local Overleaf Desktop Setup 0.2.10.exe`: 1,112,276,818 bytes, SHA-256
+    `19e183476b3a3de0a2d26f260ddda55065510f84f2b44c527e345db48dbe7f31`.
+  - `local-overleaf-desktop_0.2.10_amd64.deb`: 1,512,397,688 bytes, SHA-256
+    `db9f224b8cc6f388fc1621cc4798add0da9cb86d0245e49a3036dee7ceafd99c`.
+  - Both hold the source as a Git bundle of the public history only (heads: 8bcc896 and
+    origin/master), with no uncommitted edits.
+
 ## 0.2.9: a project opens on its main document, and the editor follows a new one (2026-11-30)
 
 - **The report** (0.2.8 installed): opening the paper showed "Currently, no file is selected",
