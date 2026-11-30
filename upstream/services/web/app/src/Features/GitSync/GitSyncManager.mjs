@@ -270,7 +270,47 @@ const remoteGit = async (repo, remote, args, env = {}) =>
 // A conflict is aborted (never a reset) and its files returned, unless `side` ('ours' | 'theirs')
 // settles it: clashing parts with -X, then whole files for what that leaves (one side deleted the
 // file, binary files). The folder is never left in the middle of a merge.
+// Git before 2.34 merges with merge-recursive, which aborts a whole merge ("add_cacheinfo failed
+// to refresh … merge aborting"), leaving the other side's files untracked in the folder, when the
+// .gitattributes the merge brings in change the line endings of a file both sides added (Ubuntu
+// 20.04 has Git 2.25). For it, line-ending conversion is off while merging: the merge then
+// succeeds, and the files it writes keep their stored line endings. Newer Git merges with ort.
+let recursiveMerges
+async function mergesRecursively(repo) {
+  if (recursiveMerges === undefined) {
+    const [major, minor] = ((await text(repo, ['--version'])).match(/(\d+)\.(\d+)/) || [])
+      .slice(1)
+      .map(Number)
+    recursiveMerges = major < 2 || (major === 2 && minor < 34)
+  }
+  return recursiveMerges
+}
+// The repository's own info/attributes (highest precedence) gets '* -text' last, then is restored.
+async function withoutLineEndingConversion(repo, run) {
+  const file = Path.resolve(
+    repo,
+    await text(repo, ['rev-parse', '--git-path', 'info/attributes'])
+  )
+  const before = await fs.readFile(file, 'utf8').catch(() => null)
+  await fs.mkdir(Path.dirname(file), { recursive: true })
+  await fs.writeFile(file, (before ? before.replace(/\n?$/, '\n') : '') + '* -text\n')
+  try {
+    return await run()
+  } finally {
+    if (before === null) await fs.rm(file, { force: true })
+    else await fs.writeFile(file, before)
+  }
+}
+
 async function merge(repo, commit, options, side, env) {
+  if (await mergesRecursively(repo))
+    return await withoutLineEndingConversion(repo, () =>
+      mergeOnce(repo, commit, options, side, env)
+    )
+  return await mergeOnce(repo, commit, options, side, env)
+}
+
+async function mergeOnce(repo, commit, options, side, env) {
   try {
     await git(
       repo,
