@@ -22,6 +22,23 @@ import UserGetter from '../User/UserGetter.mjs'
 
 const MAX_FILE = 100 * 1024 * 1024 // a changed file (GitHub's limit)
 const hostsFile = () => Path.join(Settings.path.gitSyncDir, 'ssh-hosts.json')
+// paths in groups whose characters (with a separator each) stay within `limit`
+function batches(paths, limit) {
+  const groups = []
+  let group = []
+  let size = 0
+  for (const path of paths) {
+    if (group.length && size + path.length + 1 > limit) {
+      groups.push(group)
+      group = []
+      size = 0
+    }
+    group.push(path)
+    size += path.length + 1
+  }
+  if (group.length) groups.push(group)
+  return groups
+}
 // HEAD's commit, null before the first commit
 const headOf = repo =>
   text(repo, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => null)
@@ -205,18 +222,10 @@ async function commit(projectId, repo, message, env) {
   // a deletion the user already staged (git rm, git mv) is in neither the index nor the folder:
   // add refuses its path ("did not match any files"), and commit records it from HEAD
   const unstaged = listed.filter(({ xy }) => xy !== 'D ')
-  if (unstaged.length)
-    await git(
-      repo.top,
-      [
-        '--literal-pathspecs',
-        'add',
-        '-A',
-        '--pathspec-from-file=-',
-        '--pathspec-file-nul',
-      ],
-      { input: unstaged.map(({ file }) => file).join('\0') }
-    )
+  // The paths go as arguments: add's --pathspec-from-file needs Git 2.26, and Ubuntu 20.04 has
+  // 2.25. In batches, well below Windows' 32,767-character command line.
+  for (const batch of batches(unstaged.map(({ file }) => file), 24000))
+    await git(repo.top, ['--literal-pathspecs', 'add', '-A', '--', ...batch])
   if (!changed.length) return changed
   await git(
     repo.top,
@@ -357,7 +366,12 @@ export async function setUp(projectId, url) {
   await FolderLinkManager.ensure(projectId)
   const { folder } = await FolderLinkManager.getLink(projectId)
   const inside = await folderState(folder).catch(() => null)
-  if (!inside) await git(folder, ['init', '--initial-branch=main'])
+  if (!inside) {
+    // init's --initial-branch needs Git 2.28 (Ubuntu 20.04 has 2.25): HEAD is pointed at main
+    // before the first commit instead, whatever init.defaultBranch says
+    await git(folder, ['init', '-q'])
+    await git(folder, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
+  }
   const repo = inside?.top ?? folder
   if (url && !(await remotes(repo)).length)
     await git(repo, ['remote', 'add', '--', 'origin', url])

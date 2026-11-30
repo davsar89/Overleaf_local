@@ -24,8 +24,9 @@ function sh(cwd,...args){
 // a bare "remote" and a collaborator's clone of it
 function remote(name,files){
   const bare=path.join(work,name+'.git'),clone=path.join(work,name+'-collaborator')
-  sh(work,'init','--bare','-q',bare);sh(work,'clone','-q',bare,clone)
-  if(files){write(clone,files);sh(clone,'add','-A');sh(clone,'commit','-qm','Start');sh(clone,'push','-q','origin','HEAD:main')}
+  // HEAD named directly: Git before 2.28 (Ubuntu 20.04's 2.25) ignores init.defaultBranch
+  sh(work,'init','--bare','-q',bare);sh(bare,'symbolic-ref','HEAD','refs/heads/main');sh(work,'clone','-q',bare,clone);sh(clone,'symbolic-ref','HEAD','refs/heads/main')
+  if(files){write(clone,files);sh(clone,'add','-A');sh(clone,'commit','-qm','Start');sh(clone,'push','-q','-u','origin','HEAD:main')}
   return {bare,clone,url:pathToFileURL(bare).href}
 }
 const show=(bare,spec)=>sh(bare,'show',spec)

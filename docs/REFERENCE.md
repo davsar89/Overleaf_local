@@ -161,7 +161,7 @@ together, and what each check covers.
   an empty project.
 - **Tools > Set up Git** makes any other project's folder a repository (branch `main`),
   with an optional remote.
-- Git must be installed (on Windows, Git for Windows).
+- Git must be installed (on Windows, Git for Windows): 2.25 or newer, Ubuntu 20.04's.
 
 **Sync** (top bar, or **Tools > Sync with Git**)
 
