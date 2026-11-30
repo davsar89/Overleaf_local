@@ -39,6 +39,7 @@ import { selectAll } from '@codemirror/commands'
 import { language } from '@codemirror/language'
 import { useTrackedChangesActions } from '@/features/review-panel/hooks/use-tracked-changes-actions'
 import { formatWithLatexindent } from '../commands/latexindent'
+import useLineNumbers from '@/features/journal-tools/use-line-numbers'
 
 export const useContextMenuItems = () => {
   const view = useCodeMirrorViewContext()
@@ -167,6 +168,11 @@ export const useContextMenuItems = () => {
   const handleFormat = wrapForContextMenu('format-latexindent', () =>
     formatWithLatexindent(view)
   )
+  const lineNumbers = useLineNumbers()
+  const handleLineNumbers = wrapForContextMenu('line-numbers', async () => {
+    await lineNumbers.toggle()
+    return true
+  })
 
   const handleToggleTrackChanges = wrapForContextMenu(
     wantTrackChanges ? 'back-to-editing' : 'suggest-edits',
@@ -294,6 +300,14 @@ export const useContextMenuItems = () => {
         separatorAbove: true,
         show: canEdit && isTeXFile,
         shortcut: getShortcut('format-latexindent'),
+      },
+      {
+        label: t('line_numbers'),
+        handler: handleLineNumbers,
+        disabled: false,
+        checked: lineNumbers.on ?? undefined,
+        show: canEdit && isTeXFile && lineNumbers.on != null,
+        shortcut: undefined,
       },
       {
         label: t('jump_to_location_in_pdf'),

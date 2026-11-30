@@ -74,13 +74,15 @@ Then open **Local Overleaf Desktop** from the applications menu, or run
   one at a time.
 - The file list sorts **Auto** (the main document, then its files in reading order), by
   **Name** or by **Last modified**.
-- Uploads and imports have no size limit; file names that Windows forbids are fixed on
-  import.
+- Uploads and imports have no size limit, and a compile or a copy takes up to 256 MB of text
+  (upstream stopped at 7 MB); file names that Windows forbids are fixed on import.
 
 **Editor**
 
 - Previews of PNG, JPEG, GIF, PDF and EPS files, with zoom.
 - **Format document (latexindent)**: right-click, the **Format** menu, or Shift+Alt+F.
+- **Go to code location in PDF** marks the word at the cursor and its sentence, not the
+  whole paragraph.
 - **Insert figure** renames images whose names would break `\includegraphics`.
 
 **Git**
@@ -104,6 +106,12 @@ Then open **Local Overleaf Desktop** from the applications menu, or run
 - **Tools > Change template** converts a paper between a preprint for arXiv or ESSOAr
   (`<name>_arxiv.tex`: plain `article`, `\pdfoutput=1`, 2.5 cm margins), AGU journals and
   EGU/Copernicus (GMD or ACP), and back, into a new file next to the original.
+  Every draft a switch makes numbers its lines; **Format > Line numbers in PDF** (also in the
+  editor's right-click menu) turns them off or on.
+- **Tools > Authors and affiliations** adds, removes and reorders authors and affiliations and
+  numbers the affiliations by first use. It keeps the paper's own form (AGU, Copernicus,
+  authblk). In the editor, the main document's author block is then changed only there: typing
+  in it opens the dialog.
 - **Tools > Export with inline bibliography** writes `main_submit.tex`: the paper with the
   last compile's bibliography written in, for submission as one `.tex` (as AGU accepts).
 - **Tools > Publication units (AGU)** estimates the paper's publication units.

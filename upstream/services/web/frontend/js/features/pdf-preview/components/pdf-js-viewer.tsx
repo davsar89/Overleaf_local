@@ -3,7 +3,7 @@ import { debounce, throttle } from 'lodash'
 import PdfViewerControlsToolbar from './pdf-viewer-controls-toolbar'
 import { useProjectContext } from '../../../shared/context/project-context'
 import usePersistedState from '../../../shared/hooks/use-persisted-state'
-import { buildHighlightElement } from '../util/highlights'
+import { buildHighlightElement, refineHighlights } from '../util/highlights'
 import PDFJSWrapper from '../util/pdf-js-wrapper'
 import withErrorBoundary from '../../../infrastructure/error-boundary'
 import PdfPreviewErrorBoundaryFallback from './pdf-preview-error-boundary-fallback'
@@ -397,12 +397,15 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
     }
   }, [scale, pdfJsWrapper])
 
-  // when highlights are created, build the highlight elements
+  // when highlights are created, build the highlight elements: the cursor's word over its
+  // sentence when the PDF's text shows where they are (sync-words.ts), else SyncTeX's boxes
   useEffect(() => {
     const timers: number[] = []
     let intersectionObserver: IntersectionObserver
+    let cancelled = false
+    const elements: HTMLDivElement[] = []
 
-    if (pdfJsWrapper && highlights?.length) {
+    if (pdfJsWrapper && highlights?.boxes.length) {
       // watch for the highlight elements to scroll into view
       intersectionObserver = new IntersectionObserver(
         entries => {
@@ -428,35 +431,47 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
         }
       )
 
-      const elements: HTMLDivElement[] = []
+      refineHighlights(pdfJsWrapper.viewer.pdfDocument, highlights).then(
+        ({ word, sentence }) => {
+          if (cancelled) return
+          let wordElement: HTMLDivElement | undefined
+          for (const [highlight, isWord] of [
+            ...sentence.map(h => [h, false] as const),
+            ...word.map(h => [h, true] as const),
+          ]) {
+            try {
+              const element = buildHighlightElement(
+                highlight,
+                pdfJsWrapper.viewer,
+                isWord
+              )
+              elements.push(element)
+              if (isWord) wordElement ??= element
+              intersectionObserver.observe(element)
+            } catch (error) {
+              // ignore invalid highlights
+            }
+          }
 
-      for (const highlight of highlights) {
-        try {
-          const element = buildHighlightElement(highlight, pdfJsWrapper.viewer)
-          elements.push(element)
-          intersectionObserver.observe(element)
-        } catch (error) {
-          // ignore invalid highlights
+          // scroll to the word, else the first box
+          const target = wordElement ?? elements[0]
+          if (target) {
+            // Briefly delay the scrolling after adding the element to the DOM.
+            timers.push(
+              window.setTimeout(() => {
+                target.scrollIntoView({
+                  block: 'center',
+                  inline: 'start',
+                  behavior: 'smooth',
+                })
+              }, 100)
+            )
+          }
         }
-      }
-
-      const [firstElement] = elements
-
-      if (firstElement) {
-        // scroll to the first highlighted element
-        // Briefly delay the scrolling after adding the element to the DOM.
-        timers.push(
-          window.setTimeout(() => {
-            firstElement.scrollIntoView({
-              block: 'center',
-              inline: 'start',
-              behavior: 'smooth',
-            })
-          }, 100)
-        )
-      }
+      )
 
       return () => {
+        cancelled = true
         for (const timer of timers) {
           window.clearTimeout(timer)
         }

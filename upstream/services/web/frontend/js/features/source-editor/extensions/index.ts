@@ -61,6 +61,7 @@ import { selectionListener } from '@/features/source-editor/extensions/selection
 import { contextMenu } from './context-menu'
 import { tabsListener } from './tabs-listener'
 import { gitEditGuard } from '@/features/git-sync/git-edit-guard'
+import { authorBlockGuard } from '@/features/journal-tools/author-guard'
 
 const moduleExtensions: Array<(options: Record<string, any>) => Extension> =
   importOverleafModules('sourceEditorExtensions').map(
@@ -124,6 +125,8 @@ export const createExtensions = (options: Record<string, any>): Extension[] => [
   filterCharacters(),
   // desktop: asks to sync first when the Git remote has new commits
   gitEditGuard(),
+  // desktop: the main document's authors are edited in Tools > Authors and affiliations
+  authorBlockGuard(options.currentDoc.currentDoc.doc_id),
 
   // NOTE: `autoComplete` needs to be before `keybindings` so that arrow key handling
   // in the autocomplete pop-up takes precedence over Vim/Emacs key bindings

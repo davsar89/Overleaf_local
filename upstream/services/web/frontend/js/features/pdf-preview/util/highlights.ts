@@ -1,10 +1,46 @@
 import { PDFJS } from '@/features/pdf-preview/util/pdf-js'
 import { PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs'
-import { HighlightData } from './types'
+import { HighlightData, SyncHighlights } from './types'
+import { pdfWords, refine } from './sync-words'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { TextItem } from 'pdfjs-dist/types/src/display/api'
+import { debugConsole } from '@/utils/debugging'
+
+/**
+ * Narrows SyncTeX's boxes to the cursor's word and its sentence (sync-words.ts), measuring text
+ * in each item's font as pdf.js's text layer does. Without a match, the sentence is the boxes.
+ */
+export async function refineHighlights(
+  pdf: PDFDocumentProxy | null | undefined,
+  { boxes, line, column }: SyncHighlights
+): Promise<{ word: HighlightData[]; sentence: HighlightData[] }> {
+  try {
+    if (pdf && line != null && column != null) {
+      const context = document.createElement('canvas').getContext('2d')!
+      const words = []
+      for (const number of new Set(boxes.map(box => box.page))) {
+        const page = await pdf.getPage(number)
+        const { items, styles } = await page.getTextContent()
+        const widthOf = (text: string, item: TextItem) => {
+          context.font = `10px ${styles[item.fontName!]?.fontFamily ?? 'serif'}`
+          return context.measureText(text).width
+        }
+        const texts = items.flatMap(item => ('str' in item ? [item] : []))
+        words.push(...pdfWords(number, page.view[3], texts, widthOf))
+      }
+      const refined = refine(boxes, words, line, column)
+      if (refined) return refined
+    }
+  } catch (error) {
+    debugConsole.error(error)
+  }
+  return { word: [], sentence: boxes }
+}
 
 export function buildHighlightElement(
   highlight: HighlightData,
-  viewer: PDFViewer
+  viewer: PDFViewer,
+  word = false // the cursor's word, over its sentence
 ) {
   const { viewport, div } = viewer.getPageView(highlight.page - 1)
 
@@ -54,7 +90,8 @@ export function buildHighlightElement(
   element.style.top = Math.floor(positions.top) + 'px'
   element.style.width = Math.floor(positions.right - positions.left) + 'px'
   element.style.height = Math.floor(positions.bottom - positions.top) + 'px'
-  element.style.backgroundColor = 'rgb(255,255,0)'
+  element.className = word ? 'pdfjs-sync-word' : 'pdfjs-sync-highlight'
+  element.style.backgroundColor = word ? 'rgb(255,140,0)' : 'rgb(255,255,0)'
   element.style.display = 'inline-block'
   element.style.scrollMargin = '72px'
   element.style.pointerEvents = 'none'

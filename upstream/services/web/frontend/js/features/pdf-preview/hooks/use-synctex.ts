@@ -37,7 +37,7 @@ export default function useSynctex(): {
 
   const { selectedEntities } = useFileTreeData()
   const { findEntityByPath, dirname, pathInFolder } = useFileTreePathContext()
-  const { openDocName } = useEditorOpenDocContext()
+  const { openDocName, currentDocument } = useEditorOpenDocContext()
   const { getCurrentDocumentId, openDocWithId } = useEditorManagerContext()
 
   const [cursorPosition, setCursorPosition] = useState<CursorPosition | null>(
@@ -106,8 +106,9 @@ export default function useSynctex(): {
     [findEntityByPath, openDocWithId]
   )
 
+  // `source`: the cursor's line and column, which narrow the line's boxes to a word (sync-words.ts)
   const goToPdfLocation = useCallback(
-    (params: string) => {
+    (params: string, source?: { line?: string; column: number }) => {
       setSyncToPdfInFlight(true)
 
       if (clsiServerId) {
@@ -119,7 +120,7 @@ export default function useSynctex(): {
       getJSON(`/project/${projectId}/sync/code?${params}`, { signal })
         .then(data => {
           setShowLogs(false)
-          setHighlights(data.pdf)
+          setHighlights({ boxes: data.pdf, ...source })
         })
         .catch(error => {
           showSynctexRequestErrorToast()
@@ -165,12 +166,15 @@ export default function useSynctex(): {
         column: String(column),
       }).toString()
 
-      goToPdfLocation(params)
+      goToPdfLocation(params, {
+        line: currentDocument?.getSnapshot()?.split('\n')[row],
+        column,
+      })
       return true
     }
 
     return false
-  }, [getCurrentFilePath, goToPdfLocation])
+  }, [getCurrentFilePath, goToPdfLocation, currentDocument])
 
   useEventListener(
     'cursor:editor:syncToPdf',

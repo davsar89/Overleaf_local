@@ -46,6 +46,10 @@ const parseIntOrFail = function (value) {
 
 const DATA_DIR = Path.join(process.env.OVERLEAF_DESKTOP_PROFILE, 'data')
 const TMP_DIR = Path.join(process.env.OVERLEAF_DESKTOP_PROFILE, 'tmp')
+// The text of all a project's docs, which one request carries: a compile, a copy's structure update
+// (upstream: 7-8 MB, which a paper folder with its review copies passes). 256 MB stays under V8's
+// string limit for the JSON body; JSON body limits allow 4 bytes a character (UTF-8 plus escapes).
+const PROJECT_TEXT_MB = 256
 
 const settings = {
   clsi: {
@@ -236,7 +240,9 @@ const settings = {
   // limit (scripts/start.mjs). Kept: 2000 files per project and 2 MiB per editable text file.
   maxUploadSize: Number.MAX_SAFE_INTEGER,
   projectUploadTimeout: 0, // Uppy: no progress timer, also while the server imports
-  compileSizeLimit: '1gb', // clsi: the text of all docs sent to a compile (default 7mb)
+  compileBodySizeLimitMb: PROJECT_TEXT_MB, // web: counts characters, lists the largest files past it
+  compileSizeLimit: `${4 * PROJECT_TEXT_MB}mb`, // clsi
+  maxJsonRequestSize: 4 * PROJECT_TEXT_MB * 1024 * 1024, // document-updater, docstore (default 8 MiB)
   // clsi: a project's compile folder (aux files, images) is kept 30 days unused, not 2.5: a
   // compile after a long weekend reruns only what changed (a 36 MB paper: 2.9 s, not 8.2 s)
   project_cache_length_ms: 30 * 24 * 60 * 60 * 1000,

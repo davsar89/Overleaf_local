@@ -3,8 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { memo } from 'react'
 import { useDetachCompileContext as useCompileContext } from '../../../shared/context/detach-compile-context'
 
+// Desktop: clears the compile folder, then compiles, so the logs pane shows the fresh result
+// (upstream only cleared, which left the error shown and looked like nothing happened)
 function PdfClearCacheButton() {
-  const { compiling, clearCache, clearingCache } = useCompileContext()
+  const { compiling, recompileFromScratch, clearingCache } = useCompileContext()
 
   const { t } = useTranslation()
 
@@ -13,7 +15,7 @@ function PdfClearCacheButton() {
       size="sm"
       variant="danger"
       className="logs-pane-actions-clear-cache"
-      onClick={() => clearCache()}
+      onClick={() => recompileFromScratch()}
       isLoading={clearingCache}
       disabled={clearingCache || compiling}
       leadingIcon="delete"

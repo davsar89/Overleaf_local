@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import {convertDocument,detectTemplate,matchJournal,templateFileName,TemplateError} from '../upstream/services/web/app/src/Features/JournalTemplates/JournalTemplateConverter.mjs'
+import {convertDocument,detectTemplate,lineNumbers,matchJournal,setLineNumbers,templateFileName,TemplateError} from '../upstream/services/web/app/src/Features/JournalTemplates/JournalTemplateConverter.mjs'
 
 const fixture=name=>fs.readFileSync(new URL(`fixtures/${name}`,import.meta.url),'utf8')
 const GRL='Geophysical Research Letters'
@@ -67,6 +67,42 @@ test('changing the AGU journal edits only the journal line, plus the fix block o
   assert.deepEqual(convertDocument(preprint.text,{template:'article'}),{text:preprint.text,changes:[],warnings:[]})
 })
 
+test('line numbers: on in every draft a switch makes, and a toggle that corrections respect', () => {
+  const active=text=>text.replace(/^%.*$/gm,'').match(/\\(?:no)?linenumbers\b/g)??[]
+  // an article: lineno at the end of the preamble, then back off (lineno stays loaded, unused)
+  assert.equal(lineNumbers(blank),false)
+  const on=setLineNumbers(blank,true)
+  assert.equal(on.change,'Turned line numbers on')
+  assert.ok(on.text.includes('\\date{October 2026}\n\n\\usepackage{lineno}\n\\linenumbers\n\\begin{document}'))
+  assert.deepEqual(setLineNumbers(on.text,true),{text:on.text,change:null})
+  const off=setLineNumbers(on.text,false).text
+  assert.equal(lineNumbers(off),false)
+  assert.deepEqual(active(off),[])
+  assert.equal(setLineNumbers(off,true).text,on.text)
+  // a correction keeps them off; a switch to the preprint turns them on
+  assert.deepEqual(active(convertDocument(off,{template:'article'}).text),[])
+  // AGU: the switch adds \linenumbers; off removes it and the class option
+  const agu=convertDocument(blank,{template:'agu',journal:GRL}).text
+  assert.equal(lineNumbers(agu),true)
+  const aguOff=setLineNumbers(agu,false).text
+  assert.deepEqual(active(aguOff),[])
+  assert.deepEqual(active(convertDocument(aguOff,{template:'agu',journal:GRL}).text),[])
+  assert.equal(lineNumbers(convertDocument(aguOff,{template:'article'}).text),true)
+  const option=setLineNumbers('\\documentclass[draft,linenumbers]{agujournal2019}\n\\begin{document}\n\\end{document}\n',false).text
+  assert.match(option,/^\\documentclass\[draft\]\{agujournal2019\}$/m)
+  // Copernicus numbers lines in its manuscript class; off is \nolinenumbers starting the body
+  const gmd=convertDocument(blank,{template:'gmd'}).text
+  assert.equal(lineNumbers(gmd),true)
+  const gmdOff=setLineNumbers(gmd,false).text
+  assert.ok(gmdOff.includes('\\begin{document}\n\\nolinenumbers\n'))
+  assert.equal(lineNumbers(gmdOff),false)
+  assert.equal(setLineNumbers(gmdOff,true).text,gmd)
+  assert.equal(lineNumbers(convertDocument(gmdOff,{template:'gmd'}).text),false)
+  const article=convertDocument(gmdOff,{template:'article'}).text
+  assert.equal(lineNumbers(article),true)
+  assert.deepEqual(active(article),['\\linenumbers'])
+})
+
 test('article -> AGU -> article keeps the body and the title block', () => {
   const back=convertDocument(convertDocument(blank,{template:'agu',journal:GRL}).text,{template:'article'}).text
   assert.equal(detectTemplate(back).template,'article')
@@ -77,9 +113,16 @@ test('article -> AGU -> article keeps the body and the title block', () => {
   assert.match(back,/^\\date\{October 2026\}$/m)
   assert.match(back,/\\maketitle/)
   // the AGU lines wait, commented out, for the next switch; unfilled placeholders go
-  assert.doesNotMatch(back.replace(/^%.*$/gm,''),/\\journalname|\\draftfalse|\\linenumbers|\\begin\{keypoints\}|vcenter@text/)
+  assert.doesNotMatch(back.replace(/^%.*$/gm,''),/\\journalname|\\draftfalse|\\begin\{keypoints\}|vcenter@text/)
   assert.doesNotMatch(back,/=[^=\n]*=|Plain Language Summary|Open Research/)
   assert.equal(detectTemplate(back).journal,GRL)
+  // the preprint numbers its lines too: one \linenumbers, with lineno, at the end of the preamble
+  assert.equal(back.replace(/^%.*$/gm,'').match(/\\linenumbers/g).length,1)
+  assert.match(back,/\\usepackage\{lineno\}[^]*\n\\linenumbers\n\\begin\{document\}/)
+  // and another round trip leaves them as they are
+  const again=convertDocument(convertDocument(back,{template:'agu',journal:GRL}).text,{template:'article'}).text
+  const numbering=text=>text.split('\n').filter(line=>/lineno|linenumbers/.test(line))
+  assert.deepEqual(numbering(again),numbering(back))
 })
 
 // Typical article preambles: hyperref, geometry, natbib with an inline bibliography,
@@ -339,8 +382,10 @@ Thanks.
 \end{document}
 `,'JGR: Oceans',({text})=>{
     for(const line of ['\\journalname{JGR: Oceans}','% \\journalname{JGR: Oceans} % a second \\journalname','% \\usepackage[natbibapa]{apacite} % agujournal2019 loads apacite itself',
-      '\\linenumbers','\\correspondingauthor{=name=}{=email address=}','% \\maketitle % agujournal2019 has no \\maketitle; its title commands typeset themselves'])
+      '\\correspondingauthor{=name=}{=email address=}','% \\maketitle % agujournal2019 has no \\maketitle; its title commands typeset themselves'])
       assert.ok(text.split('\n').includes(line),`missing line: ${line}`)
+    // a correction leaves line numbers as they are (Change template's toggle owns them)
+    assert.doesNotMatch(text,/\\linenumbers/)
     assert.ok(text.includes('Water flows \\cite{x}.'))
     // in AGU's order; JGR: Oceans asks for a Plain Language Summary
     const order=['\\affiliation{1}','\\correspondingauthor','\\begin{keypoints}','\\begin{abstract}','Plain Language Summary','\\section{Introduction}'].map(s=>text.indexOf(s))
@@ -425,7 +470,7 @@ Thanks.
     assert.match(text,/^\\journalname\{Tectonics\}$/m)
     // Tectonics asks for no Plain Language Summary, and the rest is there
     assert.doesNotMatch(text,/Plain Language Summary|=enter|Conflict of Interest/)
-    assert.deepEqual(changes,['Added \\linenumbers: AGU asks for line numbers','Added the fixes agujournal2019 needs with current LaTeX (tables, and citations with hyperref)','Journal: Tectonics'])
+    assert.deepEqual(changes,['Added the fixes agujournal2019 needs with current LaTeX (tables, and citations with hyperref)','Journal: Tectonics'])
     assert.ok(warnings.some(w=>/up to three key points/.test(w)))
   }],
   '\\RequirePackage{natbib}':[String.raw`\documentclass{article}

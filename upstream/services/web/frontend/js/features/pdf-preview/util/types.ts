@@ -50,6 +50,14 @@ export type HighlightData = {
   height: number
 }
 
+// Jump to PDF location: SyncTeX's boxes for the source line, and the line and cursor column
+// that narrow them to a word and its sentence (sync-words.ts)
+export type SyncHighlights = {
+  boxes: HighlightData[]
+  line?: string
+  column?: number
+}
+
 export type DeliveryLatencies = {
   compileTimeClientE2E?: number
   compileTimeServerE2E?: number

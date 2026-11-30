@@ -156,10 +156,15 @@ async function changes(projectId, { top, prefix }) {
     .map(({ xy, file, path }) => ({
       status:
         xy === '??' || xy.includes('A') ? 'A' : xy.includes('D') ? 'D' : 'M',
+      xy,
       file,
       path,
     }))
 }
+
+// A file staged and then deleted before Sync (AD) is no change: it is neither shown nor committed,
+// but git add unstages it (a staged entry would stop the merge).
+const net = ({ xy }) => xy !== 'AD'
 
 // git needs an author: the user's own git config, else the account's name and email
 async function identity(repo, userId) {
@@ -188,8 +193,8 @@ async function identity(repo, userId) {
 
 // Commits the project's changes; the list of them (none: no commit).
 async function commit(projectId, repo, message, env) {
-  const changed = await changes(projectId, repo)
-  if (!changed.length) return changed
+  const listed = await changes(projectId, repo)
+  const changed = listed.filter(net)
   const big = []
   for (const { file, status } of changed) {
     const stat = status !== 'D' && (await fs.stat(Path.join(repo.top, file)))
@@ -197,17 +202,22 @@ async function commit(projectId, repo, message, env) {
   }
   if (big.length) throw new GitError('too_large', big.join('\n'))
   const files = changed.map(({ file }) => file).join('\0')
-  await git(
-    repo.top,
-    [
-      '--literal-pathspecs',
-      'add',
-      '-A',
-      '--pathspec-from-file=-',
-      '--pathspec-file-nul',
-    ],
-    { input: files }
-  )
+  // a deletion the user already staged (git rm, git mv) is in neither the index nor the folder:
+  // add refuses its path ("did not match any files"), and commit records it from HEAD
+  const unstaged = listed.filter(({ xy }) => xy !== 'D ')
+  if (unstaged.length)
+    await git(
+      repo.top,
+      [
+        '--literal-pathspecs',
+        'add',
+        '-A',
+        '--pathspec-from-file=-',
+        '--pathspec-file-nul',
+      ],
+      { input: unstaged.map(({ file }) => file).join('\0') }
+    )
+  if (!changed.length) return changed
   await git(
     repo.top,
     [
@@ -457,7 +467,7 @@ export async function info(projectId, summary = false) {
   let changed = []
   if (summary && !problem) {
     await FolderLinkManager.sync(projectId) // the editor's last edits are in the folder
-    changed = await changes(projectId, repo)
+    changed = (await changes(projectId, repo)).filter(net)
   }
   const { local, remote } = await branches(repo.top)
   return {

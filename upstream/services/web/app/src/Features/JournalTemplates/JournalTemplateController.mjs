@@ -31,9 +31,13 @@ import {
   TemplateError,
   convertDocument,
   detectTemplate,
+  freeFormAuthors,
   inlineBibliography,
+  lineNumbers,
+  setLineNumbers,
   templateFileName,
 } from './JournalTemplateConverter.mjs'
+import { listProblem, readAuthors, renderAuthors } from './AuthorList.mjs'
 
 // The editor shows no "updated externally" popup for this source
 // (editor-manager-context.tsx).
@@ -82,6 +86,34 @@ const revertSchema = z.object({
 const exportSchema = z.object({
   params: z.object({ Project_id: zz.objectId() }),
   body: z.object({ bbl: z.string() }),
+})
+
+const lineNumbersSchema = z.object({
+  params: z.object({ Project_id: zz.objectId() }),
+  body: z.object({ on: z.boolean() }),
+})
+
+// An author list (AuthorList.mjs) from Tools > Authors and affiliations, with
+// the block it was read from; listProblem checks what it says
+const authorsSchema = z.object({
+  params: z.object({ Project_id: zz.objectId() }),
+  body: z.object({
+    block: z.string(),
+    list: z.object({
+      authors: z.array(
+        z.object({
+          name: z.array(z.string()),
+          notes: z.string(),
+          affiliations: z.array(z.number().int().min(0)),
+          email: z.string(),
+          emailNote: z.string(),
+          deceased: z.string().optional(),
+          equal: z.number().int().optional(),
+        })
+      ),
+      affiliations: z.array(z.string()),
+    }),
+  }),
 })
 
 /** @param {string} projectId */
@@ -539,8 +571,132 @@ async function exportInlineBibliography(req, res) {
   res.json({ path, docId: written._id.toString() })
 }
 
+/**
+ * Whether a document numbers its lines, or null when its class has no switch (no \documentclass)
+ * @param {string} text
+ */
+function numbered(text) {
+  try {
+    return lineNumbers(text)
+  } catch (err) {
+    if (err instanceof TemplateError) return null
+    throw err
+  }
+}
+
+/**
+ * Whether the main document numbers its lines (Format > Line numbers in PDF): `{on}`, null
+ * without a main document or a class to switch.
+ * @param {Request} req
+ * @param {Response} res
+ */
+async function getLineNumbersOf(req, res) {
+  const { params } = parseReq(req, projectSchema)
+  const doc = await getRootDoc(params.Project_id)
+  res.json({ on: doc && numbered(doc.text) })
+}
+
+/**
+ * Turns the main document's line numbers on or off, and answers what it now says
+ * @param {Request} req
+ * @param {Response} res
+ */
+async function setLineNumbersOf(req, res) {
+  const { params, body } = parseReq(req, lineNumbersSchema)
+  const projectId = params.Project_id
+  const doc = await getRootDoc(projectId)
+  if (!doc) return res.status(422).json({ message: NO_ROOT_DOC })
+  let result
+  try {
+    result = setLineNumbers(doc.text, body.on)
+  } catch (err) {
+    if (err instanceof TemplateError)
+      return res.status(422).json({ message: err.message })
+    throw err
+  }
+  if (result.change)
+    await DocumentUpdaterHandler.promises.setDocument(
+      projectId,
+      doc.id,
+      SessionManager.getLoggedInUserId(req.session),
+      result.text.split('\n'),
+      SOURCE,
+      false
+    )
+  res.json({ on: numbered(result.text) })
+}
+
+/**
+ * The main document's authors and affiliations (AuthorList.mjs), for Tools >
+ * Authors and affiliations; a free-form article's as the converter reads them.
+ * @param {Request} req
+ * @param {Response} res
+ */
+async function getAuthors(req, res) {
+  const { params } = parseReq(req, projectSchema)
+  const doc = await getRootDoc(params.Project_id)
+  if (!doc) return res.status(422).json({ message: NO_ROOT_DOC })
+  const read = readAuthors(doc.text)
+  if (!read)
+    return res.json({
+      path: doc.path,
+      format: null,
+      documentClass: detectTemplate(doc.text).documentClass,
+    })
+  const { list, unmatched } = read.list ? read : freeFormAuthors(doc.text)
+  res.json({
+    path: doc.path,
+    format: read.format,
+    list,
+    unmatched,
+    locked: read.locked,
+    block: read.block,
+  })
+}
+
+/**
+ * Writes the dialog's author list into the main document, numbering the
+ * affiliations by first use. Refused when the block changed since the dialog
+ * read it (an edit in the folder, say), so that edit is not lost.
+ * @param {Request} req
+ * @param {Response} res
+ */
+async function saveAuthors(req, res) {
+  const { params, body } = parseReq(req, authorsSchema)
+  const projectId = params.Project_id
+  const doc = await getRootDoc(projectId)
+  if (!doc) return res.status(422).json({ message: NO_ROOT_DOC })
+  const read = readAuthors(doc.text)
+  if (!read)
+    return res
+      .status(422)
+      .json({ message: 'The main document has no author format to write.' })
+  if (read.block !== body.block)
+    return res.status(409).json({
+      message:
+        'The authors changed in the document while this dialog was open; open it again.',
+    })
+  const problem = listProblem(body.list, read.format)
+  if (problem) return res.status(422).json({ message: problem })
+  const text = renderAuthors(doc.text, body.list)
+  if (text !== doc.text)
+    await DocumentUpdaterHandler.promises.setDocument(
+      projectId,
+      doc.id,
+      SessionManager.getLoggedInUserId(req.session),
+      text.split('\n'),
+      SOURCE,
+      false
+    )
+  res.json({ changed: text !== doc.text })
+}
+
 export default {
   getState: expressify(getState),
+  getLineNumbers: expressify(getLineNumbersOf),
+  setLineNumbers: expressify(setLineNumbersOf),
+  getAuthors: expressify(getAuthors),
+  saveAuthors: expressify(saveAuthors),
   switchTemplate: expressify(switchTemplate),
   revert: expressify(revert),
   exportInlineBibliography: expressify(exportInlineBibliography),

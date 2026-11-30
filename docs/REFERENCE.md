@@ -102,7 +102,9 @@ together, and what each check covers.
 **Limits and names**
 
 - No size limit on uploads, ZIP and folder imports, History restores or project copies:
-  free disk space is the limit.
+  free disk space is the limit. A compile or a copy carries up to 256 MB of text
+  (`PROJECT_TEXT_MB` in `config/overleaf.cjs`; upstream refused 7 MB for a compile and 8 MiB
+  for a copy).
 - A project holds up to 2000 files and folders. A text file over 2 MB opens read-only but
   still compiles.
 - File names can't contain `* / \ : ? < > | "` (Windows forbids them), so projects move
@@ -126,6 +128,16 @@ together, and what each check covers.
 - **Format document (latexindent)** (right-click, the **Format** menu, or Shift+Alt+F)
   uses the bundled latexindent with the editor's 4-space indent; nothing is downloaded.
   With text selected, it formats only those lines.
+- **Clear cached files** (logs pane) empties the compile folder, then compiles again
+  (upstream only emptied it, which left the old error showing).
+- **Go to code location in PDF** (the arrow, or right-click > Jump to location in PDF)
+  marks the cursor's word in orange over its sentence in yellow (`util/sync-words.ts`).
+  SyncTeX ignores the column and gives every typeset line of the source line, so a
+  paragraph written on one line lit up whole. The source line's words are aligned with
+  the PDF's words in those lines; the sentence runs to the PDF's sentence ends. On the
+  ACP version of a 38-page paper, 99.4% of 2,406 cursor positions on 103 body lines
+  marked their own word; the rest (a display equation, and a `\codedataavailability`
+  argument, for which SyncTeX gives only slivers) show SyncTeX's lines as before.
 
 ## Git sync
 
@@ -249,8 +261,8 @@ The existing AGU behavior is described below.
   apacite's `\cite`/`\citeA` (natbib stays when the document has its own
   `thebibliography`).
 - Nothing is deleted. Lines the other template can't use (the class line with its options,
-  `\date`, `geometry`, `\journalname`, `\linenumbers`) are commented out and come back on
-  the switch back; unfilled placeholders go again.
+  `\date`, `geometry`, `\journalname`) are commented out and come back on the switch back;
+  unfilled placeholders go again.
 - AGU documents get a short preamble fix: `agujournal2019` predates LaTeX 2026-06, which
   broke its tables, and its apacite citations fail when `hyperref` is loaded.
 - Only a document that was never AGU gets the template's package lines (`url`, `lineno`,
@@ -271,6 +283,38 @@ The existing AGU behavior is described below.
 - Before a switch overwrites a file, it adds a History label. **Revert** in the same
   dialog restores that file's text from before the latest switch (later edits to it are
   undone too; History keeps every version).
+
+**Line numbers** (**Format > Line numbers in PDF**, also in the editor's right-click menu)
+
+- Every draft a switch makes numbers its lines. The preprint gets `\usepackage{lineno}` and
+  `\linenumbers` just before `\begin{document}`, after `amsmath`, so the paragraph before an
+  `align` is numbered too; AGU gets `\linenumbers` after its class line; Copernicus
+  `manuscript` numbers lines itself.
+- The item is checked when the main document numbers its lines and turns numbering on or
+  off at once, then recompiles. Off removes `\linenumbers` (and AGU's `linenumbers` class
+  option); for Copernicus it puts `\nolinenumbers` first in the body. Corrections within a
+  template keep the choice. AGU and Copernicus ask for numbered manuscripts.
+
+**Tools > Authors and affiliations**
+
+- Edits the main document's authors in the form its class uses: AGU (`\authors{A\affil{1},
+  B\affil{1,2}}`, `\affiliation`, `\correspondingauthor`), Copernicus (`\Author`, `\affil`,
+  `\deceased`, `\equalcontrib`), authblk (`\author[1,2]`, `\affil[1]`) and the superscript
+  `\author` a switch back from AGU writes. A free-form `article` block (`\author{A \and B}`)
+  becomes authblk on the first save. Other classes get a message.
+- Affiliations are numbered by first use, in author order, and one no author uses goes on
+  save. Every author needs a name and an affiliation: authblk would give an author without
+  marks the next `\affil`. A new corresponding author gets `\thanks{Corresponding author:
+  \texttt{...}}`; an existing note (`\href{mailto:...}`, AGU's `\correspondingauthor`)
+  keeps its form when the name or email changes.
+- The `.tex` is the only record: the dialog reads the block each time it opens, and Save is
+  refused when the block changed meanwhile (in the folder, by Git), so that edit survives.
+- A block is locked when writing what was read gives back the same text. Typing in the
+  main document's locked block is dropped and opens the dialog; the title and the rest stay
+  editable, and changes from the server, the folder and Git pass, as do undo, redo and
+  Format. Any other block (a comment between the commands, numbers out of order, `*` marks)
+  stays editable until a Save rewrites it in the standard form.
+- Only the head (before the abstract) is read, so typing in the body costs nothing.
 
 **Tools > Export with inline bibliography**
 
@@ -422,7 +466,9 @@ projects in the active workspace, so use the development profile. Receipts and P
 `.dev-profile/verification`.
 
 **`npm test`**: the template converter (with AGU variants, journal-name matching and the
-`_agu` file names), the PU estimator (agu_pu.py's LaTeX tests with their inputs and
+`_agu` file names, and line numbers on and off), the author lists of each format (reading,
+renumbering, locking), the word and sentence Go to code location in PDF marks (article
+and Copernicus layouts, line numbers on), the PU estimator (agu_pu.py's LaTeX tests with their inputs and
 expected counts), the Git runner (URLs, error messages, SSH keys), paths, close
 confirmation and the NSIS same-version guard (using the compiler electron-builder
 downloads).
@@ -438,8 +484,8 @@ downloads).
   reverts twice; refuses a folder
   named like the target file;
 - file and name rules: project names with LaTeX special characters, accents, Greek, CJK
-  and emoji compile; a 120 MB file uploads and downloads unchanged; a file uploaded with a
-  folder path lands in that folder;
+  and emoji compile; a 120 MB file uploads and downloads unchanged; 9.5 MB of text docs
+  compile and copy; a file uploaded with a folder path lands in that folder;
 - **Existing folder** opens a folder as a project without its build files, data and `.git`,
   and refuses a folder without a `.tex` file, and a path with no folder;
 - **Make a copy** copies a project with folders; deleting a folder with a file reaches
@@ -473,7 +519,10 @@ is 1600 px wide, and xvfb-run's default 1280 px screen squeezes it):
 - the window title; the main document's mark, Recompile with another file open,
   **Set as main document**;
 - the Tools menu: an AGU switch opening `main_agu.tex` as the new main document, and the
-  PU estimate;
+  PU estimate; typing in the author block opening **Authors and affiliations** (the title
+  stays editable), a Save that renumbers; **Format > Line numbers in PDF** and its
+  right-click item; **Clear cached files** emptying the compile folder and compiling again;
+  **Go to code location in PDF** marking the cursor's word and its sentence's 3 lines;
 - **Existing folder** and **Open folder** with the system's folder chooser answered by the
   check: a project's folder opens it; a folder no project uses asks, with the project named
   like it preselected, which then takes it; a folder of two papers asks for the main
@@ -494,7 +543,9 @@ account against an SSH server in a container.
 **`node scripts/check-tex.mjs`** uses paths with spaces and an accent, turns package
 installation off and points the repository at an unreachable address (it doesn't touch
 the network adapters). It includes the AGU output for the biblatex example (with
-`hyperref` and a table), its conversion back, and a corrected AGU variant.
+`hyperref` and a table), its conversion back, a corrected AGU variant, and line numbers on
+and off for the preprint (with an `align`), AGU and GMD: each log reports lineno's line
+counter, above 1 only when numbered.
 `--images-only` checks just the image formats.
 
 **`node scripts/check-example.mjs`** creates the "Local images example" project, checks its

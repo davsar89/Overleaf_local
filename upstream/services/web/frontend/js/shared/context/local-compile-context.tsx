@@ -48,7 +48,7 @@ import {
 } from '@/shared/hooks/use-pdf-scroll-position'
 import {
   DeliveryLatencies,
-  HighlightData,
+  SyncHighlights,
   LogEntry,
   PdfFileDataList,
 } from '@/features/pdf-preview/util/types'
@@ -79,7 +79,7 @@ export type CompileContext = {
   fileList?: PdfFileDataList
   hasChanges: boolean
   hasShortCompileTimeout: boolean
-  highlights?: HighlightData[]
+  highlights?: SyncHighlights
   isProjectOwner: boolean
   logEntries?: {
     all: LogEntry[]

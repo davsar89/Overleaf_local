@@ -70,6 +70,14 @@ const EditorContextMenuContent: FC = memo(function EditorContextMenuContent() {
                   as="button"
                   onClick={() => menuItem.handler()}
                   disabled={menuItem.disabled}
+                  leadingIcon={
+                    menuItem.checked ===
+                    undefined ? undefined : menuItem.checked ? (
+                      'check'
+                    ) : (
+                      <OLDropdownItem.EmptyLeadingIcon />
+                    )
+                  }
                   trailingIcon={
                     menuItem.shortcut ? (
                       <span>{menuItem.shortcut}</span>

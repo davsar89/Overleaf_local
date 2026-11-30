@@ -1,5 +1,125 @@
 # Validation record
 
+## 0.2.7: Sync with Git after a staged deletion (2026-11-30)
+
+- **The failure:** Sync with Git stopped with "Git failed." whenever the folder held a deletion
+  already staged (`git mv`, `git rm`).
+  - `commit()` gave `git add -A` every changed path, but the old path is in neither the index
+    nor the work tree, so git exits 128: "pathspec 'figure.tex' did not match any files".
+  - `git add` now skips `D ` entries. `git commit` still takes every path and records the
+    deletion from HEAD.
+  - **A file staged and then deleted (`AD`)** also stopped Sync. Sync looked for the missing
+    file, and committing its path fails too.
+    - It is now no change: Sync doesn't list it and doesn't commit it.
+    - `git add` still unstages it. Left staged, it made the next merge stop with "Your local
+      changes ... would be overwritten by merge" (scratch repository).
+  - A git failure that no reason matches is now logged (`git sync failed`).
+- **Test:** a step in the UI check's Git part.
+  - **Setup:** in the project's folder:
+    - commit `figure.tex`, then `git mv figure.tex old/figure.tex`;
+    - `git add` a `new.tex`, then delete it; `git status` must show `AD new.tex`.
+  - **Then:** Sync with Git. The summary must not list `new.tex`, the remote must hold exactly
+    `main.tex` and `old/figure.tex`, and nothing may be left staged afterwards.
+  - **Before the change:** the step failed with the user's message (the `git mv` part).
+  - **After:** `--only=git` passed all 7 Git steps.
+  - `npm test`: 144 tests, 143 pass, 1 skipped.
+
+## 0.2.6: project text cap, Clear cached files, line numbers in the Format menu, word-accurate PDF jump (2026-11-30)
+
+- **"Project too large".** The paper folder in 0.2.5 failed: 308 docs, 7,056,789 characters,
+  over web's 7,000,000 (`compileBodySizeLimitMb`, which the desktop had not raised; clsi's cap
+  was). `PROJECT_TEXT_MB` (256) in `config/overleaf.cjs` now sets web's cap, clsi's and
+  document-updater's JSON limits.
+  - **Before the change:** the new step in `npm run check` (five 1.9 MB `.tex` docs) failed
+    with `validation-problems` / `sizeCheck`.
+  - **Further failure:** with the compile cap raised, **Make a copy** of that project then
+    failed in document-updater (8 MiB JSON limit). `maxJsonRequestSize` is now also raised.
+  - **After both changes:** all 23 steps pass.
+- **Clear cached files.** It now empties the compile folder and compiles again. The UI check
+  puts a marker file in the compile folder: it goes and a new `output.pdf` appears.
+- **Line numbers.** Line numbers moved from Change template to Format > Line numbers in PDF
+  and the editor's right-click menu. The new GET route reads the main document's state, and
+  the menu bar reads it again after each compile.
+- **Go to code location in PDF** marks the cursor's word and its sentence (`sync-words.ts`).
+  - **Tests:** `test/sync-words.test.mjs` uses pdf.js text and `synctex view` boxes from an
+    article and a Copernicus manuscript, both with line numbers on. It checks:
+    - the word;
+    - a 3-line (article) or 2-line (Copernicus) sentence;
+    - a word hyphenated across lines;
+    - a stop before a displayed equation and none at "al.", "Fig." or "e.g.";
+    - nothing in the margin numbers;
+    - fallbacks.
+  - **On the user's paper (read-only), ACP PDF and SyncTeX file:** at every fourth word of
+    its 103 body lines (2,406 positions), the marked word was the cursor's in 99.4% of
+    cases. The other 0.4% fell back to SyncTeX's lines: a display equation, and text in a
+    `\codedataavailability` argument, for which SyncTeX gives only 10 pt slivers.
+    This run checks which word is marked, with widths estimated from character counts.
+    Where the browser places the rectangle (canvas widths) is checked by the UI step.
+  - **Found there:** SyncTeX measures from the MediaBox, pdf.js from the CropBox, 8.5 pt
+    lower in Copernicus. The first version matched only through its tolerance (97.6%, 2.2%
+    fallback). It now finds the shift that holds most of the line's words.
+- **Results:**
+  - `npx electron scripts/check-editor-ui.mjs` (dev server, Xvfb): all 47 steps pass,
+    among them:
+    - Format > Line numbers in PDF writing `\usepackage{lineno}` + `\linenumbers` and the
+      checked right-click item removing it;
+    - the arrow marking MARKERWORD (its rectangle over the text layer's) and its sentence's
+      3 lines.
+  - `npm test`: 144 tests, 143 pass, 1 skipped.
+  - `node scripts/check-copernicus.mjs`: 34 pass (the controller's line-number answers changed).
+
+## Unreleased: authors and affiliations, line numbers in every draft (2026-11-30)
+
+**Tools > Authors and affiliations** and the locked author block (`AuthorList.mjs`,
+`author-guard.ts`), and line numbers on by default with a toggle (`setLineNumbers`).
+
+- `npm test`: 138 tests, 137 pass, 1 skipped (as before). `test/author-list.test.mjs` covers
+  each format: read and write give back the same text (locked); renumbering by first use
+  after a removal, a reorder and an addition; an unused affiliation dropped; an email or name
+  change keeping a `\href{mailto:..}` note; AGU's `\correspondingauthor` following a rename;
+  Copernicus `\deceased`/`\equalcontrib` following their authors; a free-form article
+  written as authblk with the package loaded; odd blocks left unlocked; `listProblem`.
+- `node scripts/check-tex.mjs` (TeX Live 2026, lineno 5.9): all 17 cases pass, among them the
+  six new ones, made from an authblk preprint (so authblk is in the bundled TeX too). lineno's
+  line counter at the end of each document:
+
+  | | on | off |
+  |---|---|---|
+  | preprint (`article`, `amsmath`, `authblk`) | 20 | 0 |
+  | AGU (`agujournal2019`) | 32 | 1 |
+  | GMD (`copernicus`, `manuscript`) | 15 | 1 |
+
+  By hand (pdftotext): with numbering on, the paragraphs before and after an `align` are
+  numbered in the preprint and AGU (lineno 5.9 patches `amsmath` itself); captions are not.
+  Copernicus prints every fifth number (its `modulo` option). `\nolinenumbers` first in the
+  body stays off through `\maketitle`, whose `nolinenumbers` environments are groups.
+- `npx electron scripts/check-editor-ui.mjs --authors-only` (dev server, Xvfb), 4 runs in a
+  row before the last two steps were added, then again with them: the title is edited by hand; a letter typed in `\author[1,2]{Bob Ross}` is dropped and
+  the dialog opens; adding an affiliation and an author there and removing Bob Ross saves
+  `\author[1]{..}`, `\author[2]{Carl Sagan}`, `\affil[1]{University of Bergen}`,
+  `\affil[2]{Geophysical Institute}` (the Nansen Center, now unused, goes); Save stays off
+  while the new author has no affiliation; the Line numbers box writes
+  `\usepackage{lineno}` + `\linenumbers` before `\begin{document}` and removes it again;
+  Shift+Alt+F formats a list in the body with the block locked; after a switch to AGU,
+  `main_agu.tex`'s block is marked and guarded before any edit, and so is `main.tex`'s once
+  it is set as main document again (and not before: a file that is not main is not guarded).
+- Found by review: the guard's block was found for the main document of the moment and kept
+  when another file became main. It now records which main document it was found for and
+  looks again when that changes.
+  The first runs failed in the check itself: `insertText` can overtake the click before it,
+  so the check now waits for the caret or focus before typing.
+- Found by the UI check: an authblk author without marks (`\author{Carl Sagan}`) takes the
+  next `\affil`'s number in the PDF. Save now requires an affiliation for every author
+  (`listProblem`, used by the server and the dialog alike).
+- The real paper (`paper_v4_arxiv.tex`, read only): its authblk author block reads as locked; 0.45 ms per scan of
+  its head. It has no line numbers now; the toggle turns them on.
+- `tsc` on the new and changed frontend files: no errors besides the paid modules CE lacks.
+- Regressions, on the dev server: the whole `check-editor-ui.mjs` passes its 45 checks (the
+  guard is in every document); `npm run check` passes its 23; `check-copernicus.mjs` passes 34,
+  with its two expected manual-conversion limits. One earlier full run failed in
+  `checkMergeHistories`: the app's own "1 new commit" prompt raced the check's click on Sync
+  (no author block involved); the next run passed.
+
 ## 0.2.4 faster pdfLaTeX passes (from the 0.2.2 review), packaging that spares the desktop (2026-11-13)
 
 An outside review of 0.2.2's recompile path (`local-overleaf-desktop-0.2.2-review.md` and its

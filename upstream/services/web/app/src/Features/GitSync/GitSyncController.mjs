@@ -24,6 +24,8 @@ const checks = new Map()
 // an error as the dialogs show it: a locale key and git's own lines
 function describe(error) {
   if (error instanceof GitError) {
+    // git said something no reason matches: keep it for diagnosis (its URLs are redacted)
+    if (error.code === 'failed') logger.warn({ err: error }, 'git sync failed')
     return {
       key: `git_error_${error.code}`,
       detail: error.detail,

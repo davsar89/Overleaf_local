@@ -790,6 +790,26 @@ async function initialize(webRouter, privateApiRouter, publicApiRouter) {
     JournalTemplateController.exportInlineBibliography
   )
   webRouter.get(
+    '/project/:Project_id/journal-template/line-numbers',
+    AuthorizationMiddleware.ensureUserCanReadProject,
+    JournalTemplateController.getLineNumbers
+  )
+  webRouter.post(
+    '/project/:Project_id/journal-template/line-numbers',
+    AuthorizationMiddleware.ensureUserCanWriteProjectContent,
+    JournalTemplateController.setLineNumbers
+  )
+  webRouter.get(
+    '/project/:Project_id/authors',
+    AuthorizationMiddleware.ensureUserCanReadProject,
+    JournalTemplateController.getAuthors
+  )
+  webRouter.post(
+    '/project/:Project_id/authors',
+    AuthorizationMiddleware.ensureUserCanWriteProjectContent,
+    JournalTemplateController.saveAuthors
+  )
+  webRouter.get(
     '/project/:Project_id/wordcount',
     AuthorizationMiddleware.ensureUserCanReadProject,
     CompileController.wordCount

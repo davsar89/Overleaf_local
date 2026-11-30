@@ -8,7 +8,7 @@ import { MenuBarDropdown } from '@/shared/components/menu-bar/menu-bar-dropdown'
 import { MenuBarOption } from '@/shared/components/menu-bar/menu-bar-option'
 import { useTranslation } from 'react-i18next'
 import ChangeLayoutOptions from './change-layout-options'
-import { ElementType, useCallback, useMemo, useState } from 'react'
+import { ElementType, useCallback, useEffect, useMemo, useState } from 'react'
 import { useLayoutContext } from '@/shared/context/layout-context'
 import { useCommandProvider } from '@/features/ide-react/hooks/use-command-provider'
 import CommandDropdown, {
@@ -21,6 +21,10 @@ import useIsNetworkStalled from '@/features/ide-react/hooks/use-is-network-stall
 import WordCountModal from '@/features/word-count-modal/components/word-count-modal'
 import JournalTemplateModal from '@/features/journal-tools/components/journal-template-modal'
 import PublicationUnitsModal from '@/features/journal-tools/components/publication-units-modal'
+import AuthorsModal from '@/features/journal-tools/components/authors-modal'
+import { authorGuard } from '@/features/journal-tools/author-guard'
+import useLineNumbers from '@/features/journal-tools/use-line-numbers'
+import { useProjectContext } from '@/shared/context/project-context'
 import { useExportInlineBibliography } from '@/features/journal-tools/hooks/use-export-inline-bibliography'
 import { GitCommands } from '@/features/git-sync/components/git-commands'
 import { isSplitTestEnabled } from '@/utils/splitTestUtils'
@@ -47,7 +51,7 @@ export const ToolbarMenuBar = () => {
   const { t } = useTranslation()
 
   const { setView, view } = useLayoutContext()
-  const { pdfUrl } = useCompileContext()
+  const { pdfUrl, compiling } = useCompileContext()
   const wordCountEnabled = pdfUrl || isSplitTestEnabled('word-count-client')
   const isDisabledDueToNetworkStall = useIsNetworkStalled()
   const [showWordCountModal, setShowWordCountModal] = useState(false)
@@ -56,6 +60,43 @@ export const ToolbarMenuBar = () => {
     useState(false)
   const [showPublicationUnitsModal, setShowPublicationUnitsModal] =
     useState(false)
+  const [showAuthorsModal, setShowAuthorsModal] = useState(false)
+  // an edit in the main document's author block opens the dialog (author-guard.ts)
+  const rootDocId = useProjectContext().project?.rootDocId ?? null
+  useEffect(() => {
+    authorGuard.rootDocId = rootDocId
+  }, [rootDocId])
+  useEffect(() => {
+    authorGuard.open = () => setShowAuthorsModal(true)
+    return () => {
+      authorGuard.open = null
+    }
+  }, [])
+  // Format > Line numbers in PDF, read again after each compile (template switches, typed edits)
+  const lineNumbers = useLineNumbers()
+  const { refresh: refreshLineNumbers } = lineNumbers
+  useEffect(() => {
+    if (!compiling) refreshLineNumbers()
+  }, [compiling, rootDocId, refreshLineNumbers])
+  useCommandProvider(
+    () =>
+      lineNumbers.on == null
+        ? []
+        : [
+            {
+              type: 'command',
+              id: 'format-line-numbers',
+              label: t('line_numbers'),
+              leadingIcon: lineNumbers.on ? (
+                'check'
+              ) : (
+                <OLDropdownItem.EmptyLeadingIcon />
+              ),
+              handler: lineNumbers.toggle,
+            },
+          ],
+    [t, lineNumbers.on, lineNumbers.toggle]
+  )
   const exportInlineBibliography = useExportInlineBibliography()
   const openProject = useOpenProject()
   const location = useLocation()
@@ -101,6 +142,15 @@ export const ToolbarMenuBar = () => {
           setShowJournalTemplateModal(true)
         },
         id: 'journal_template',
+      },
+      {
+        type: 'command',
+        label: t('authors_and_affiliations'),
+        disabled: isDisabledDueToNetworkStall,
+        handler: () => {
+          setShowAuthorsModal(true)
+        },
+        id: 'authors_affiliations',
       },
       {
         type: 'command',
@@ -255,6 +305,7 @@ export const ToolbarMenuBar = () => {
         id: 'format-code',
         children: ['format-latexindent'],
       },
+      { id: 'format-pdf', children: ['format-line-numbers'] },
     ],
     [t]
   )
@@ -265,6 +316,7 @@ export const ToolbarMenuBar = () => {
         id: 'tools-journal',
         children: [
           'journal_template',
+          'authors_affiliations',
           'publication_units',
           'export_inline_bibliography',
         ],
@@ -439,6 +491,10 @@ export const ToolbarMenuBar = () => {
       <PublicationUnitsModal
         show={showPublicationUnitsModal}
         handleHide={() => setShowPublicationUnitsModal(false)}
+      />
+      <AuthorsModal
+        show={showAuthorsModal}
+        handleHide={() => setShowAuthorsModal(false)}
       />
       <GitCommands />
       <EditorCloneProjectModalWrapper

@@ -10,6 +10,7 @@ export type ContextMenuItemSegmentation =
   | 'give-feedback'
   | 'delete'
   | 'format-latexindent'
+  | 'line-numbers'
   | 'jump-to-location-in-pdf'
   | 'jump-to-definition'
   | 'suggest-edits'

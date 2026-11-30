@@ -16,10 +16,16 @@
 // - the file tree starts in Auto order (main document first) and its sort menu switches to Name;
 // - Set up Git with a remote of its own history: Merge both histories, then Keep my version;
 // - Git: New project > Git repository clones and opens; Tools > Sync with Git shows the edit and
-//   Enter pushes it; Git settings tests the remote; a collaborator's commits make Sync with Git ask
+//   Enter pushes it, as it does a move staged with git mv; Git settings tests the remote; a collaborator's commits make Sync with Git ask
 //   on opening and before the next edit; File > Back to your projects leaves the editor;
 //   Existing folder on a Git folder opens it with Git sync on (screenshots of each: verification/ui-*.png);
-// - Insert figure > Upload from computer saves 50% growth.png as 50_ growth.png.
+// - Clear cached files empties the compile folder and compiles again;
+// - Go to code location in PDF marks the cursor's word and its sentence, not the paragraph;
+// - Insert figure > Upload from computer saves 50% growth.png as 50_ growth.png;
+// - Tools > Authors and affiliations: typing in the main document's author block opens it and changes
+//   nothing (the title stays editable); Save renumbers the affiliations; Format still works; the
+//   block of a new main document (a switch to AGU, Set as main document) is guarded at once;
+//   Format > Line numbers in PDF and the right-click item write and remove \linenumbers.
 // Start the dev server first (node scripts/start.mjs --dev), then run:
 //   npx electron scripts/check-editor-ui.mjs
 import fs from 'node:fs'
@@ -65,7 +71,7 @@ function prepareProject(){
   pageWidthPt=Number(pdfinfo.stdout.match(/^Page size:\s+([\d.]+) x/m)[1])
   const dir=fs.mkdtempSync(path.join(output,'editor-ui-'))
   fs.writeFileSync(path.join(dir,'main.tex'),tex);fs.copyFileSync(fixture,path.join(dir,'pages.pdf'))
-  return zip(dir,['main.tex','pages.pdf'])
+  return dir
 }
 
 let win
@@ -111,6 +117,23 @@ async function clickText(selector,text,ms=5000){
   return hit.text
 }
 const pass=message=>console.log('PASS '+message)
+// Uploads `files` of `dir` as a new project (from the project list or the editor); returns its id.
+async function upload(name,dir,files){
+  const created=await js(`(async()=>{
+    const bytes=Uint8Array.from(atob(${JSON.stringify(zip(dir,files).toString('base64'))}),c=>c.charCodeAt(0))
+    const form=new FormData();form.set('name',${JSON.stringify(name+'.zip')});form.set('qqfile',new Blob([bytes],{type:'application/zip'}),${JSON.stringify(name+'.zip')})
+    return (await fetch('/project/new/upload',{method:'POST',headers:{'x-csrf-token':document.querySelector('meta[name="ol-csrfToken"]').content},body:form})).json()
+  })()`)
+  assert.equal(created.success,true,JSON.stringify(created))
+  return created.project_id
+}
+// Clicks (real mouse) the element the expression `el` gives.
+async function clickAt(el,what){
+  await until(what,`!!(${el})`,5000)
+  await js(`(${el}).scrollIntoView({block:'nearest'})`)
+  const r=await js(`(()=>{const r=(${el}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`)
+  mouse(r.x,r.y)
+}
 // Saves verification/ui-<name>.png: the element matching `selector` (the whole window without one),
 // once its fade-in is over. For looking at the dialogs and menus, in light and dark themes.
 async function shot(name,selector){
@@ -228,6 +251,18 @@ async function checkFileView(){
   pass('scrolling to the end draws the last page and releases the first')
 }
 
+// Clear cached files empties the compile folder (a marker file goes) and compiles again.
+async function checkClearCache(projectId){
+  const compiles=path.join(root,'.dev-profile/data/compiles')
+  const dir=path.join(compiles,fs.readdirSync(compiles).find(name=>name.startsWith(projectId+'-')))
+  const marker=path.join(dir,'clear-cache-marker'),since=Date.now();fs.writeFileSync(marker,'')
+  await js(`document.querySelector('[aria-label="View logs"]').click()`)
+  await clickText('.logs-pane-actions button','Clear cached files')
+  const fresh=()=>!fs.existsSync(marker)&&fs.statSync(path.join(dir,'output.pdf'),{throwIfNoEntry:false})?.mtimeMs>since
+  for(const start=Date.now();!fresh();await sleep(250))if(Date.now()-start>60000)throw new Error('Clear cached files: the marker stayed or no new output.pdf')
+  await until('the PDF back',`!!document.querySelector('.pdfjs-viewer-inner .textLayer')`,30000)
+  pass('Clear cached files empties the compile folder and compiles again')
+}
 const openTool=async item=>{
   await until('the previous dialog to close',`!document.querySelector('.modal.show')`,10000)
   await clickText('.ide-redesign-toolbar-menu-bar button','Tools')
@@ -479,6 +514,22 @@ async function checkGit(){
   await shot('git-sync-done','#git-sync-modal .modal-content')
   await clickText('#git-sync-modal button','Close')
   pass('Tools → Sync with Git lists the edit with a commit message; Enter syncs and pushes it')
+  // a move staged in the folder (git mv): git add refused its old path, which stopped Sync; and a
+  // file staged, then deleted (no change: not listed, and unstaged, else the next merge stops)
+  const work=await js(`fetch('/project/${cloned}/git?summary=1').then(r=>r.json()).then(i=>i.folder)`)
+  fs.writeFileSync(path.join(work,'figure.tex'),'A figure.\n');git(work,'add','figure.tex');git(work,'commit','-qm','Add figure')
+  fs.mkdirSync(path.join(work,'old'));git(work,'mv','figure.tex','old/figure.tex')
+  fs.writeFileSync(path.join(work,'new.tex'),'x\n');git(work,'add','new.tex');fs.rmSync(path.join(work,'new.tex'))
+  await clickText('.ide-redesign-toolbar-menu-bar button','Tools');await clickText('.dropdown-menu.show .dropdown-item','Sync with Git')
+  await until('the move in the summary',`document.querySelector('#git-sync-modal')?.textContent.includes('old/figure.tex')&&document.activeElement?.matches('#git-sync-modal button[type=submit]')`,30000)
+  assert.match(git(work,'status','--porcelain'),/^AD new\.tex$/m) // the case is there
+  assert(!(await js(`document.querySelector('#git-sync-modal').textContent.includes('new.tex')`)),'new.tex, staged then deleted, is listed')
+  enter()
+  await until('the sync result',`/Committed 2 files · pushed to origin\\/main/.test(document.querySelector('#git-sync-modal')?.textContent)`,60000)
+  assert.deepEqual(git(bare,'ls-tree','-r','--name-only','main').split('\n'),['main.tex','old/figure.tex'])
+  assert.equal(git(work,'diff','--cached','--name-only'),'') // nothing left staged to stop a merge
+  await clickText('#git-sync-modal button','Close')
+  pass('Sync with Git commits a move staged in the folder (git mv) and unstages a file added, then deleted')
   await clickText('.ide-redesign-toolbar-menu-bar button','Tools');await clickText('.dropdown-menu.show .dropdown-item','Git settings')
   await clickText('#git-settings-modal button','Test connection',10000)
   await until('the connection test',`document.querySelector('#git-settings-modal').textContent.includes('Can read')`,30000)
@@ -614,20 +665,154 @@ async function checkFigureName(){
   pass('Last modified: main.tex (just edited), then the figure, ..., pages.pdf (untouched) last')
 }
 
+// An authblk preprint (invented names): Bob Ross alone is at the Nansen Center.
+const authorsTex=String.raw`\documentclass{article}
+\usepackage{authblk}
+\title{Upwelling check}
+\author[1]{Ada Lovelace\thanks{Corresponding author: \texttt{ada@example.org}}}
+\author[1,2]{Bob Ross}
+\affil[1]{University of Bergen}
+\affil[2]{Nansen Center}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+Short.
+\end{abstract}
+\section{Introduction}
+Text.
+\begin{itemize}
+\item One
+\end{itemize}
+\end{document}
+`
+const has=text=>`${editorText}.includes(${JSON.stringify(text)})`
+// Typing waits for the caret: insertText can overtake the mouse and key events sent before it.
+async function typeBeforeBrace(line,text){
+  const at=await textPoint('.cm-content *',line);mouse(at.x,at.y);key('End');key('Left')
+  await until(`the caret before the last brace of ${line}`,`(()=>{const s=getSelection(),n=s.focusNode,l=(n?.nodeType===3?n.parentElement:n)?.closest?.('.cm-line');if(!l?.textContent.includes(${JSON.stringify(line)}))return false;const r=document.createRange();r.setStart(l,0);r.setEnd(n,s.focusOffset);return r.toString().length===l.textContent.length-1})()`,5000)
+  win.webContents.insertText(text)
+}
+async function typeInto(el,text,what){
+  await clickAt(el,what)
+  await until(`${what} focused`,`document.activeElement===(${el})`,5000)
+  win.webContents.insertText(text)
+  await until(`${what} typed`,`(${el}).value===${JSON.stringify(text)}`,5000)
+}
+async function checkAuthors(){
+  const dir=fs.mkdtempSync(path.join(output,'authors-'))
+  fs.writeFileSync(path.join(dir,'main.tex'),authorsTex)
+  await win.loadURL(`${base}/project/${await upload('Authors UI check',dir,['main.tex'])}`)
+  await until('the author block marked in the editor',`!!document.querySelector('.ol-cm-author-block')`,30000)
+  await typeBeforeBrace('Upwelling check',' edited')
+  await until('typing in the title',has('\\title{Upwelling check edited}'),5000)
+  pass('the title is edited by hand')
+  let at
+  await typeBeforeBrace('Bob Ross','Z')
+  await until('the authors dialog',`[...document.querySelectorAll('#authors-modal input')].some(i=>i.value==='Bob Ross')`,15000)
+  assert(!(await js(has('RossZ'))),'the letter typed in the author block is dropped')
+  pass('typing in the author block opens Authors and affiliations and changes nothing')
+  await sleep(500) // the dialog's fade-in
+  // a new affiliation with a new author there; Bob Ross goes, and with him the Nansen Center
+  const rows=list=>`[...document.querySelectorAll('[data-testid="${list}"] > li')]`
+  await clickText('#authors-modal button','Add affiliation')
+  await typeInto(`${rows('affiliations-list')}.at(-1).querySelector('input')`,'Geophysical Institute','the new affiliation field')
+  await clickText('#authors-modal button','Add author')
+  await typeInto(`${rows('authors-list')}.at(-1).querySelector('input')`,'Carl Sagan','the new name field')
+  await until('Save off while Carl Sagan has no affiliation',`document.querySelector('[data-testid="authors-problem"]')?.textContent==='Carl Sagan needs an affiliation.'`,5000)
+  const box=`[...${rows('authors-list')}.at(-1).querySelectorAll('.form-check')].find(c=>c.textContent.includes('Geophysical Institute'))?.querySelector('input')`
+  await clickAt(box,'the new affiliation box')
+  await until('Carl Sagan at the Geophysical Institute',`${box}.checked`,5000)
+  await clickAt(`${rows('authors-list')}.find(li=>li.querySelector('input').value==='Bob Ross').querySelector('button[aria-label="Remove"]')`,'Remove Bob Ross')
+  await until('the Nansen Center marked unused',`${rows('affiliations-list')}.find(li=>li.querySelector('input').value==='Nansen Center')?.innerText.includes('Not used')`,5000)
+  await shot('authors','#authors-modal .modal-content')
+  await clickText('#authors-modal button','Save')
+  const block=String.raw`\author[1]{Ada Lovelace\thanks{Corresponding author: \texttt{ada@example.org}}}
+\author[2]{Carl Sagan}
+\affil[1]{University of Bergen}
+\affil[2]{Geophysical Institute}
+\date{}`
+  await until('the renumbered block in the editor',has(block),15000)
+  await until('the new block marked',`[...document.querySelectorAll('.ol-cm-author-block')].some(e=>e.textContent.includes('Carl Sagan'))`,5000)
+  pass('Save writes the block renumbered: the unused Nansen Center goes, the Geophysical Institute is 2')
+  // Format (latexindent) on the whole file, with the block locked
+  at=await textPoint('.cm-content *','Text.');mouse(at.x,at.y)
+  await until('the caret in the body',cursorOn('Text.'),5000)
+  key('F',['shift','alt'])
+  await until('the list formatted',has('\\begin{itemize}\n    \\item One\n\\end{itemize}'),30000)
+  assert(!(await js(`!!document.querySelector('#authors-modal')`))&&(await js(has(block))),'Format leaves the block and the dialog alone')
+  pass('Format document works with the author block locked')
+
+  // Format > Line numbers in PDF, then the right-click item: undefined without the item, else checked
+  const formatItems='.dropdown-menu.show .dropdown-item',contextItems='.editor-context-menu-container button'
+  const numbered=items=>`(b=>b&&b.querySelector('.material-symbols')?.textContent==='check')([...document.querySelectorAll(${JSON.stringify(items)})].find(b=>b.textContent.includes('Line numbers in PDF')))`
+  await clickText('.ide-redesign-toolbar-menu-bar button','Format')
+  await until('Format > Line numbers in PDF, unchecked',`${numbered(formatItems)}===false`,15000)
+  await clickText(formatItems,'Line numbers in PDF')
+  await until('\\linenumbers in the editor',has('\\usepackage{lineno}\n\\linenumbers\n\\begin{document}'),15000)
+  at=await textPoint('.cm-content *','Text.');mouse(at.x,at.y,{button:'right'})
+  await until('the right-click item, checked',`${numbered(contextItems)}===true`,5000)
+  await clickText(contextItems,'Line numbers in PDF')
+  await until('\\linenumbers removed',`!${has('\\linenumbers')}`,15000)
+  pass('Format > Line numbers in PDF and the right-click item turn \\linenumbers on and off')
+
+  // a new main document is guarded before any edit: main_agu.tex from a switch, then main.tex again
+  const guarded=async(line,name)=>{
+    await until(`the author block marked in ${name}`,`!!document.querySelector('.ol-cm-author-block')`,15000)
+    const before=await js(editorText)
+    await typeBeforeBrace(line,'Z')
+    await until('the authors dialog',`[...document.querySelectorAll('#authors-modal input')].some(i=>i.value===${JSON.stringify(line)})`,15000)
+    assert.equal(await js(editorText),before,`the letter typed in the block of ${name} is dropped`)
+    await clickText('#authors-modal button','Close')
+  }
+  await openTool('Change template')
+  await choose('#journal-template-journal','Geophysical Research Letters')
+  await clickText('#journal-template-modal button','Switch template')
+  await rootDocIs('main_agu.tex')
+  await clickText('#journal-template-modal button','Close');await sleep(500)
+  await editorStarts('\\documentclass[draft]{agujournal2019}')
+  await guarded('Carl Sagan','main_agu.tex')
+  at=await textPoint('.file-tree *','main.tex');mouse(at.x,at.y)
+  await editorStarts('\\documentclass{article}')
+  assert(!(await js(`!!document.querySelector('.ol-cm-author-block')`)),'main.tex, no longer the main document, is not guarded')
+  at=await textPoint('.file-tree *','main.tex');mouse(at.x,at.y,{button:'right'})
+  await clickText('.dropdown-menu.show .dropdown-item','Set as main document')
+  await rootDocIs('main.tex')
+  await guarded('Carl Sagan','main.tex')
+  pass('a switch to AGU and Set as main document guard the new main document at once')
+}
+
+// Go to code location in PDF from a word of a paragraph written on one line marks that word, over its
+// sentence's 3 typeset lines (SyncTeX alone marks the paragraph's lines).
+async function checkSyncWord(){
+  const dir=fs.mkdtempSync(path.join(output,'sync-word-'))
+  const paragraph='Cold water rises along the coast when winds blow offshore and push the surface layer away. This upwelling brings nutrients from depth into the sunlit layer where plankton grow quickly. Fishermen have known for centuries that the richest grounds lie where the wind is steady. Satellites now measure the cold patches directly, and the MARKERWORD appears in the middle of the third sentence here. The final sentence of the paragraph closes the thought with a few more words to fill the line.'
+  fs.writeFileSync(path.join(dir,'main.tex'),`\\documentclass{article}\n\\usepackage{lineno}\n\\linenumbers\n\\begin{document}\n${paragraph}\n\\end{document}\n`)
+  await win.loadURL(`${base}/project/${await upload('Sync word UI',dir,['main.tex'])}`)
+  await until('the compiled PDF',`[...document.querySelectorAll('.textLayer span')].some(s=>s.textContent.includes('MARKERWORD'))`,120000)
+  const at=await textPoint('.cm-content *','MARKERWORD');mouse(at.x,at.y);await sleep(500)
+  // the arrow between editor and PDF (right-click offers spellings for MARKERWORD instead)
+  await clickAt(`document.querySelector('[aria-label="Go to code location in PDF"]')`,'the Go to code location in PDF arrow')
+  await until('the word marked',`!!document.querySelector('.pdfjs-sync-word')`,15000)
+  await sleep(700);await shot('sync-word','.pdf-viewer') // faded in
+  const marked=await js(`(()=>{
+    const span=[...document.querySelectorAll('.textLayer span')].find(s=>s.textContent.includes('MARKERWORD'))
+    const node=span.firstChild,i=node.textContent.indexOf('MARKERWORD'),range=document.createRange()
+    range.setStart(node,i);range.setEnd(node,i+10)
+    const r=range.getBoundingClientRect(),w=document.querySelector('.pdfjs-sync-word').getBoundingClientRect()
+    return {covered:(Math.min(r.right,w.right)-Math.max(r.left,w.left))/r.width,width:w.width/r.width,sameLine:Math.min(r.bottom,w.bottom)>Math.max(r.top,w.top),lines:document.querySelectorAll('.pdfjs-sync-highlight').length}
+  })()`)
+  assert(marked.covered>0.9&&marked.width<1.2&&marked.sameLine&&marked.lines===3,JSON.stringify(marked))
+  pass('Go to code location in PDF marks the cursor word and its sentence\'s 3 lines')
+}
 async function checkInlineExport(){
   const dir=fs.mkdtempSync(path.join(output,'inline-export-'))
   const source=convertDocument(fs.readFileSync(path.join(root,'test/fixtures/copernicus/native-agu.tex'),'utf8'),{template:'agu',journal:'Geophysical Research Letters'}).text
   fs.writeFileSync(path.join(dir,'main.tex'),source)
   fs.copyFileSync(path.join(root,'test/fixtures/references.bib'),path.join(dir,'references.bib'))
   for(const name of ['agujournal2019.cls','trackchanges.sty'])fs.copyFileSync(path.join(root,'upstream/services/web/app/templates/journal-templates/agu',name),path.join(dir,name))
-  const zipped=zip(dir,['main.tex','references.bib','agujournal2019.cls','trackchanges.sty'])
-  const created=await js(`(async()=>{
-    const bytes=Uint8Array.from(atob(${JSON.stringify(zipped.toString('base64'))}),c=>c.charCodeAt(0))
-    const form=new FormData();form.set('name','Inline export UI.zip');form.set('qqfile',new Blob([bytes]),'Inline export UI.zip')
-    return (await fetch('/project/new/upload',{method:'POST',headers:{'x-csrf-token':document.querySelector('meta[name="ol-csrfToken"]').content},body:form})).json()
-  })()`)
-  assert.equal(created.success,true)
-  await win.loadURL(`${base}/project/${created.project_id}`)
+  const projectId=await upload('Inline export UI',dir,['main.tex','references.bib','agujournal2019.cls','trackchanges.sty'])
+  await win.loadURL(`${base}/project/${projectId}`)
   const compiled=`!!document.querySelector('.pdfjs-viewer-inner .textLayer') && [...document.querySelectorAll('button')].some(b=>/^Recompile/.test(b.textContent.trim())&&!b.disabled)`
   await until('compiled AGU bibliography',compiled,120000)
   await openTool('Export with inline bibliography')
@@ -641,7 +826,7 @@ async function checkInlineExport(){
   await clickText('#journal-template-modal button','Close')
   await openTool('Export with inline bibliography')
   await until('stale bibliography refused',`document.querySelector('.modal.show')?.innerText.includes('Compile the document first')`,15000)
-  assert(!(await js(`fetch('/project/${created.project_id}/entities').then(r=>r.json()).then(b=>b.entities.some(e=>e.path.endsWith('main_gmd_submit.tex')))`)))
+  assert(!(await js(`fetch('/project/${projectId}/entities').then(r=>r.json()).then(b=>b.entities.some(e=>e.path.endsWith('main_gmd_submit.tex')))`)))
   await clickText('.modal.show button','OK')
   await clickText('button','Recompile')
   await until('compiled GMD bibliography',compiled+` && document.querySelector('.pdfjs-viewer-inner')?.textContent.includes('Abstract.')`,120000)
@@ -660,8 +845,11 @@ app.whenReady().then(async()=>{
     win.webContents.session.webRequest.onCompleted({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request: ${details.statusCode}`))
     win.webContents.session.webRequest.onErrorOccurred({urls:['*://*/project/*/latexindent']},details=>console.log(`… latexindent request failed: ${details.error}`))
     await win.loadURL(base+'/project');console.log('… opened the project list')
-    if(process.argv.includes('--inline-export-only')){
-      await checkInlineExport();console.log('All inline-export UI checks passed');app.exit(0);return
+    // --only=<step>: that step alone
+    const only=process.argv.find(arg=>arg.startsWith('--only='))?.slice(7)
+    if(only){
+      await {authors:checkAuthors,git:checkGit,'inline-export':checkInlineExport,'sync-word':checkSyncWord}[only]()
+      console.log(`All ${only} UI checks passed`);app.exit(0);return
     }
     const journalOnly=process.argv.includes('--journal-tools-only')
     if(!journalOnly){
@@ -671,16 +859,9 @@ app.whenReady().then(async()=>{
       await checkGit()
       await checkOpenFolderButton()
     }
-    const b64=prepareProject().toString('base64')
-    const created=await js(`(async()=>{
-      const bytes=Uint8Array.from(atob(${JSON.stringify(b64)}),c=>c.charCodeAt(0))
-      const form=new FormData();form.set('name','Editor UI check.zip');form.set('qqfile',new Blob([bytes],{type:'application/zip'}),'Editor UI check.zip')
-      const csrf=document.querySelector('meta[name="ol-csrfToken"]').content
-      return (await fetch('/project/new/upload',{method:'POST',headers:{'x-csrf-token':csrf},body:form})).json()
-    })()`)
-    assert.equal(created.success,true,JSON.stringify(created))
-    console.log('… created project '+created.project_id)
-    await win.loadURL(`${base}/project/${created.project_id}`);console.log('… opened the editor')
+    const projectId=await upload('Editor UI check',prepareProject(),['main.tex','pages.pdf'])
+    console.log('… created project '+projectId)
+    await win.loadURL(`${base}/project/${projectId}`);console.log('… opened the editor')
     // Compile if the editor did not start one on its own.
     const compiled=await js(`new Promise(resolve=>{const t=Date.now();const poll=()=>{if(document.querySelector('.pdfjs-viewer-inner .textLayer'))resolve(true);else if(Date.now()-t>20000)resolve(false);else setTimeout(poll,250)};poll()})`)
     if(!compiled)await js(`[...document.querySelectorAll('button')].find(b=>/^Recompile/.test(b.textContent.trim()))?.click()`)
@@ -688,13 +869,16 @@ app.whenReady().then(async()=>{
       await checkContextMenu()
       await checkLatexindent()
       await checkFileView()
+      await checkClearCache(projectId)
     }
     // back to main.tex, the file the template tools act on
     const mainTex=await textPoint('.file-tree *','main.tex');mouse(mainTex.x,mainTex.y)
     await checkTools()
     if(!journalOnly)await checkFigureName()
+    await checkAuthors()
     await checkInlineExport()
-    console.log(`All editor UI checks passed (project ${created.project_id})`)
+    await checkSyncWord()
+    console.log(`All editor UI checks passed (project ${projectId})`)
   }catch(error){
     code=1;console.error('FAIL '+(error.stack||error))
     try{

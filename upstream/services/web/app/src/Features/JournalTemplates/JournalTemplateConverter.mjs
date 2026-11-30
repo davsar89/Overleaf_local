@@ -1,8 +1,9 @@
 // @ts-check
 /**
  * Switches a main LaTeX document between the standard article class and AGU's
- * agujournal2019 template. Pure string functions with no imports, so the root
- * `node --test` suite loads them directly.
+ * agujournal2019 template. Pure string functions that import only other pure
+ * modules (LatexScan.mjs, AuthorList.mjs), so the root `node --test` suite
+ * loads them directly.
  *
  * Only the class, the title block, the template's required parts and
  * conflicting packages change. Body text is kept, except natbib/biblatex
@@ -18,6 +19,32 @@
  * AGUTeX) is corrected instead: it gets only what it lacks or does differently
  * from AGU's template, so one that follows the template comes out unchanged.
  */
+
+import {
+  beginDocument,
+  clean,
+  codeView,
+  cut,
+  findCommands,
+  findEnvironment,
+  insertLinesAfter,
+  insertLinesBefore,
+  lineEnd,
+  lineStart,
+  loadedPackages,
+  matchBrace,
+  matchBracket,
+  skipSpace,
+  splitTopLevel,
+} from './LatexScan.mjs'
+import {
+  CORRESPONDING_NOTE,
+  EMAIL,
+  headEnd,
+  joinNames,
+  parseName,
+  unfilled,
+} from './AuthorList.mjs'
 
 /** Journals listed in AGU's template, plus AGU Advances and JGR: Machine
  * Learning and Computation from its guidelines. */
@@ -237,6 +264,13 @@ export function convertDocument(text, { template, journal }) {
     result.text = layout.text
     result.changes.push(...layout.changes)
   }
+  // Every draft a switch makes numbers its lines; corrections within a
+  // template leave them as the document has them (Change template's toggle).
+  if (detectTemplate(text).template !== template) {
+    const numbered = setLineNumbers(result.text, true)
+    result.text = numbered.text
+    if (numbered.change) result.changes.push(numbered.change)
+  }
   if (template === 'agu')
     result.warnings = result.warnings.filter(
       w => !w.includes('plainnat is used')
@@ -398,250 +432,7 @@ function convert(text, { template, journal }) {
 }
 
 // ---------------------------------------------------------------------------
-// Scanning: a "code view" is the same text with comments and verbatim content
-// blanked, so commands are found only where LaTeX would see them and every
-// position still matches the original text.
-
-const VERBATIM_ENVS = ['verbatim', 'Verbatim', 'lstlisting', 'minted', 'alltt']
-
-/** @param {string} text */
-function codeView(text) {
-  const out = text.split('')
-  /** @param {number} start @param {number} end */
-  const blank = (start, end) => {
-    for (let i = start; i < end; i++) if (out[i] !== '\n') out[i] = ' '
-  }
-  /** @type {[number, number][]} spans where % is an ordinary character */
-  const literal = []
-  /** @type {[number, number][]} spans whose content is not LaTeX code */
-  const verbatim = []
-  for (const env of VERBATIM_ENVS) {
-    const re = new RegExp(
-      `\\\\begin\\{${env}\\*?\\}[^]*?\\\\end\\{${env}\\*?\\}`,
-      'g'
-    )
-    for (const m of text.matchAll(re))
-      verbatim.push([m.index, m.index + m[0].length])
-  }
-  for (const m of text.matchAll(/\\verb\*?([^A-Za-z\s*])/g)) {
-    const end = text.indexOf(m[1], m.index + m[0].length)
-    verbatim.push([m.index, end === -1 ? text.length : end + 1])
-  }
-  for (const m of text.matchAll(/\\(?:url|nolinkurl|path)\s*\{/g)) {
-    const end = matchBrace(text, m.index + m[0].length - 1)
-    literal.push([m.index, end === -1 ? text.length : end])
-  }
-  literal.push(...verbatim)
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '\\') {
-      i++
-    } else if (
-      text[i] === '%' &&
-      !literal.some(([start, end]) => start <= i && i < end)
-    ) {
-      const eol = text.indexOf('\n', i)
-      blank(i, eol === -1 ? text.length : eol)
-      i = eol === -1 ? text.length : eol
-    }
-  }
-  for (const [start, end] of verbatim) blank(start, end)
-  return out.join('')
-}
-
-/** Index after the brace matching text[i] === '{', or -1 when it never closes. */
-function matchBrace(/** @type {string} */ text, /** @type {number} */ i) {
-  let depth = 0
-  for (let j = i; j < text.length; j++) {
-    if (text[j] === '\\') j++
-    else if (text[j] === '{') depth++
-    else if (text[j] === '}' && --depth === 0) return j + 1
-  }
-  return -1
-}
-
-/** Index after the ']' closing an optional argument at text[i] === '['. */
-function matchBracket(
-  /** @type {string} */ text,
-  /** @type {number} */ i,
-  close = ']'
-) {
-  let depth = 0
-  for (let j = i + 1; j < text.length; j++) {
-    if (text[j] === '\\') j++
-    else if (text[j] === '{') depth++
-    else if (text[j] === '}') depth--
-    else if (text[j] === close && depth === 0) return j + 1
-  }
-  return -1
-}
-
-const skipSpace = (/** @type {string} */ text, /** @type {number} */ i) => {
-  while (i < text.length && /\s/.test(text[i])) i++
-  return i
-}
-
-/**
- * Every \name in a code view, with its optional and brace arguments (as code,
- * so without comments) and their spans (to read the original text). A command
- * whose braces never close is skipped: it is left alone instead of the rest of
- * the document being treated as its argument. `name` may be a regex fragment.
- * @param {string} code
- * @param {string} name
- * @returns {{start: number, end: number, optional: string[], parenthetical: string[], args: string[], spans: [number, number][]}[]}
- */
-function findCommands(code, name, { args = 1, optionals = 1, from = 0 } = {}) {
-  const found = []
-  const re = new RegExp(`\\\\(?:${name})(?![A-Za-z@])\\*?`, 'g')
-  re.lastIndex = from
-  for (let m = re.exec(code); m; m = re.exec(code)) {
-    let j = m.index + m[0].length
-    const optional = []
-    /** @type {[number, number][]} */
-    const spans = []
-    for (let k = 0; k < optionals; k++) {
-      const s = skipSpace(code, j)
-      if (code[s] !== '[') break
-      const e = matchBracket(code, s)
-      if (e === -1) break
-      optional.push(code.slice(s + 1, e - 1))
-      spans.push([s + 1, e - 1])
-      j = e
-    }
-    // Copernicus Author accepts (prefix)(suffix) before its two name fields.
-    const parenthetical = []
-    if (name === 'Author')
-      for (let k = 0; k < 2; k++) {
-        const s = skipSpace(code, j)
-        const e = code[s] === '(' ? matchBracket(code, s, ')') : -1
-        if (e === -1) break
-        parenthetical.push(code.slice(s + 1, e - 1))
-        j = e
-      }
-    const argv = []
-    for (let k = 0; k < args; k++) {
-      const s = skipSpace(code, j)
-      const e = code[s] === '{' ? matchBrace(code, s) : -1
-      if (e === -1) break
-      argv.push(code.slice(s + 1, e - 1))
-      spans.push([s + 1, e - 1])
-      j = e
-    }
-    if (argv.length < args) continue
-    found.push({
-      start: m.index,
-      end: j,
-      optional,
-      parenthetical,
-      args: argv,
-      spans,
-    })
-    re.lastIndex = j
-  }
-  return found
-}
-
-/** First \begin{name}...\end{name} in a code view, with its body. */
-function findEnvironment(
-  /** @type {string} */ code,
-  /** @type {string} */ name,
-  from = 0
-) {
-  const re = new RegExp(
-    `\\\\begin\\{${name}\\}([^]*?)\\\\end\\{${name}\\}`,
-    'g'
-  )
-  re.lastIndex = from
-  const m = re.exec(code)
-  return m && { start: m.index, end: m.index + m[0].length, body: m[1] }
-}
-
-/** Splits at top-level \and, or at \\ (with its optional * and [length]). */
-function splitTopLevel(
-  /** @type {string} */ text,
-  /** @type {'and'|'newline'|'authors'} */ by
-) {
-  const parts = []
-  let depth = 0
-  let last = 0
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '{') depth++
-    else if (text[i] === '}') depth--
-    else if (text[i] === '\\') {
-      let next = i + 2 // past an escaped character
-      if (
-        depth === 0 &&
-        (by === 'and' || by === 'authors') &&
-        /^\\and(?![A-Za-z@])/.test(text.slice(i, i + 5))
-      ) {
-        next = i + 4
-      } else if (depth === 0 && by === 'newline' && text[i + 1] === '\\') {
-        if (text[next] === '*') next++
-        const bracket = skipSpace(text, next)
-        if (text[bracket] === '[' && matchBracket(text, bracket) !== -1) {
-          next = matchBracket(text, bracket)
-        }
-      } else {
-        i++
-        continue
-      }
-      parts.push(text.slice(last, i))
-      last = next
-      i = next - 1
-    } else if (depth === 0 && by === 'authors') {
-      const separator = /^(?:,|\s+and\s+)/.exec(text.slice(i))
-      if (separator) {
-        parts.push(text.slice(last, i))
-        last = i + separator[0].length
-        i = last - 1
-      }
-    }
-  }
-  parts.push(text.slice(last))
-  return parts.map(clean).filter(Boolean)
-}
-
-/** Collapses the blanked-out comment space left in moved pieces. */
-const clean = (/** @type {string} */ s) =>
-  s
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{2,}/g, '\n')
-    .trim()
-
-// ---------------------------------------------------------------------------
 // Editing helpers. Each step re-reads the code view after editing.
-
-const lineStart = (/** @type {string} */ text, /** @type {number} */ i) =>
-  text.lastIndexOf('\n', i - 1) + 1
-
-const lineEnd = (/** @type {string} */ text, /** @type {number} */ i) => {
-  const end = text.indexOf('\n', i)
-  return end === -1 ? text.length : end
-}
-
-/**
- * Removes [start, end), and the whole line when nothing else is left on it,
- * without leaving two blank lines where the removed line stood between them.
- */
-function cut(
-  /** @type {string} */ text,
-  /** @type {number} */ start,
-  /** @type {number} */ end
-) {
-  const ls = lineStart(text, start)
-  const le = lineEnd(text, end)
-  const rest = text.slice(end, le)
-  if (!text.slice(ls, start).trim() && rest.trim().startsWith('%')) {
-    return text.slice(0, start) + rest.trimStart() + text.slice(le) // keep its comment
-  }
-  if (text.slice(ls, start).trim() || rest.trim()) {
-    return text.slice(0, start) + text.slice(end)
-  }
-  let after = Math.min(le + 1, text.length)
-  const previousBlank =
-    ls > 0 && !text.slice(lineStart(text, ls - 1), ls - 1).trim()
-  if (previousBlank && text[after] === '\n') after++
-  return text.slice(0, ls) + text.slice(after)
-}
 
 /** Comments out [start, end) on lines of its own, keeping the original text. */
 function disable(
@@ -662,26 +453,6 @@ function disable(
   return rest.slice(0, ls) + commented + rest.slice(ls)
 }
 
-const insertLinesAfter = (
-  /** @type {string} */ text,
-  /** @type {number} */ i,
-  /** @type {string[]} */ lines
-) => {
-  if (!lines.length) return text
-  const le = lineEnd(text, i)
-  return text.slice(0, le) + '\n' + lines.join('\n') + text.slice(le)
-}
-
-const insertLinesBefore = (
-  /** @type {string} */ text,
-  /** @type {number} */ i,
-  /** @type {string[]} */ lines
-) => {
-  if (!lines.length) return text
-  const ls = lineStart(text, i)
-  return text.slice(0, ls) + lines.join('\n') + '\n' + text.slice(ls)
-}
-
 /** Inserts a block of lines with a blank line on each side. */
 const insertBlockBefore = (
   /** @type {string} */ text,
@@ -693,9 +464,6 @@ const insertBlockBefore = (
     ls === 0 || !text.slice(lineStart(text, ls - 1), ls - 1).trim()
   return insertLinesBefore(text, i, [...(previousBlank ? [] : ['']), ...lines])
 }
-
-const beginDocument = (/** @type {string} */ code) =>
-  code.search(/\\begin\{document\}/)
 
 /** Commented-out copy of a command, one "% " per line, then the note. */
 const commented = (
@@ -798,16 +566,6 @@ const hasAguFix = (/** @type {string} */ code) =>
   /\\vcenter@text(?![A-Za-z@])/.test(code)
 
 /** Packages loaded before \begin{document}. */
-function loadedPackages(/** @type {string} */ code) {
-  const preamble = code.slice(0, beginDocument(code))
-  return new Set(
-    [
-      ...findCommands(preamble, 'usepackage'),
-      ...findCommands(preamble, 'RequirePackage'),
-    ].flatMap(c => c.args[0].split(',').map(name => name.trim()))
-  )
-}
-
 /** Heading commands in the body whose title matches a pattern. */
 function findHeading(/** @type {string} */ code, /** @type {RegExp} */ title) {
   const from = beginDocument(code)
@@ -871,9 +629,6 @@ const PLACEHOLDERS = {
   ],
   acknowledgments: ['\\acknowledgments', '=Enter acknowledgments here='],
 }
-// an unfilled "=enter title here=" style placeholder
-const unfilled = (/** @type {string} */ s) => /^=[^=\n]*=$/.test(clean(s))
-
 /** Removes `lines` where they stand as whole lines of the text. */
 function removeLines(
   /** @type {string} */ text,
@@ -1373,12 +1128,11 @@ function toAgu(text, journal, current) {
         .map(([, line]) => line)
   const classOptions = findCommands(code, 'documentclass')[0].optional[0] ?? ''
   if (
+    !fromAgu &&
     !/\\linenumbers(?![A-Za-z@])/.test(code) &&
     !listed(classOptions, 'linenumbers')
-  ) {
+  )
     additions.push('\\linenumbers')
-    if (fromAgu) changes.push('Added \\linenumbers: AGU asks for line numbers')
-  }
   if (!hasAguFix(code)) {
     additions.push(...AGU_FIX)
     if (fromAgu) changes.push(AGU_FIX_CHANGE)
@@ -1624,11 +1378,6 @@ function toAgu(text, journal, current) {
   return { text, changes, warnings }
 }
 
-const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/
-// \thanks{Corresponding author: [Name, ]email}; aguToArticle writes the name
-// and \texttt{email}.
-const CORRESPONDING_THANKS =
-  /^\s*Corresponding author[:,]\s*(?:([^]*?),\s*)?(?:\\texttt\s*\{)?\s*([\w.+-]+@[\w-]+(?:\.[\w-]+)+)\s*\}?\s*$/
 const SIZE = String.raw`(?:\\(?:small|footnotesize|scriptsize|normalsize|it|em|rm|sffamily|itshape)(?![A-Za-z@])\s*)*`
 const MARK = String.raw`\\textsuperscript\s*\{([^}]*)\}|\$\s*\^\s*\{([^}]*)\}\s*\$|\$\s*\^\s*([^\s\${}])\s*\$`
 // "\textsuperscript{1}Place", "$^{1}$Place" or "$^1$Place", after size commands
@@ -1688,7 +1437,7 @@ function mapAuthors(authors, affils) {
     authors.forEach((a, k) => {
       let name = clean(a.args[0])
       for (const note of findCommands(name, 'thanks').reverse()) {
-        const corresponding = CORRESPONDING_THANKS.exec(note.args[0])
+        const corresponding = CORRESPONDING_NOTE.exec(note.args[0])
         if (!corresponding) continue
         name = name.slice(0, note.start) + name.slice(note.end)
         correspondings.push({
@@ -1709,7 +1458,7 @@ function mapAuthors(authors, affils) {
       /** @type {{name: string, email: string}[]} */
       const found = []
       for (const t of findCommands(part, 'thanks').reverse()) {
-        const m = CORRESPONDING_THANKS.exec(t.args[0])
+        const m = CORRESPONDING_NOTE.exec(t.args[0])
         if (!m) continue
         const before = splitTopLevel(part.slice(0, t.start), 'newline').at(-1)
         const author = before?.split(/,\s*(?:and\s+)?|\s+and\s+/).at(-1)
@@ -1772,6 +1521,39 @@ function mapAuthors(authors, affils) {
 }
 
 /**
+ * A free-form article's authors (\author{A \and B}, "Name\\Dept\\email"
+ * lines, superscript marks) as an author list (AuthorList.mjs), read as the
+ * switch to AGU reads them; Tools > Authors and affiliations writes it back
+ * as authblk. A correspondence that names no author is returned apart.
+ * @param {string} text
+ */
+export function freeFormAuthors(text) {
+  const code = codeView(text.slice(0, headEnd(text)))
+  const { names, affiliations, correspondings } = mapAuthors(
+    findCommands(code, 'author'),
+    []
+  )
+  const ids = affiliations.map(([id]) => id)
+  const unmatched = [...correspondings]
+  const authors = splitNames(names).map(entry => {
+    const { name, marks, notes, email, emailNote } = parseName(entry)
+    const i = unmatched.findIndex(c => plainName(c.name) === plainName(name))
+    const corresponding = i === -1 ? null : unmatched.splice(i, 1)[0]
+    return {
+      name: [name.trim()],
+      notes,
+      affiliations: marks.map(mark => ids.indexOf(mark)).filter(k => k !== -1),
+      email: corresponding?.email ?? email,
+      emailNote: corresponding ? '' : emailNote,
+    }
+  })
+  return {
+    list: { authors, affiliations: affiliations.map(([, place]) => place) },
+    unmatched,
+  }
+}
+
+/**
  * Inserts `note` after `name` and the \affil/\thanks marks that follow it in an
  * author list, or at the end when the name is not in it.
  */
@@ -1789,12 +1571,6 @@ function attachToName(
     i = end
   }
   return names.slice(0, i) + note + names.slice(i)
-}
-
-/** AGU's style: "A", "A and B", "A, B, and C"; an already joined list is kept. */
-function joinNames(/** @type {string[]} */ names) {
-  if (names.length < 3) return names.join(' and ')
-  return names.slice(0, -1).join(', ') + ', and ' + names.at(-1)
 }
 
 const splitNames = (/** @type {string} */ names) =>
@@ -1861,6 +1637,91 @@ function convertCitations(/** @type {string} */ text) {
     text = text.slice(0, e.start) + e.replacement + text.slice(e.end)
   }
   return { text, count: edits.length }
+}
+
+// ---------------------------------------------------------------------------
+// Line numbers: AGU's class and an article (with lineno) number lines with
+// \linenumbers, or AGU's linenumbers class option; Copernicus' manuscript
+// class numbers them itself. Turned off, a document has no \linenumbers, or
+// (Copernicus) \nolinenumbers as the first thing in its body.
+
+const NO_LINE_NUMBERS = /^\s*\\nolinenumbers(?![A-Za-z@])/
+
+/** The \nolinenumbers that starts the body, or null. */
+function offSwitch(/** @type {string} */ code) {
+  const body = findEnvironment(code, 'document')
+  const at = body && body.start + '\\begin{document}'.length
+  const m = at != null ? NO_LINE_NUMBERS.exec(code.slice(at)) : null
+  return m && { start: at + m[0].indexOf('\\'), end: at + m[0].length }
+}
+
+/** The class name and whether it is AGU's or Copernicus'. */
+function classOf(/** @type {string} */ code) {
+  const dc = findCommands(code, 'documentclass')[0]
+  if (!dc) throw new TemplateError('The main document has no \\documentclass.')
+  const name = dc.args[0].trim()
+  const options = (dc.optional[0] ?? '').split(',').map(o => o.trim())
+  return { dc, name, agu: AGU_CLASSES.includes(name), options }
+}
+
+/**
+ * Whether the document numbers its lines.
+ * @param {string} text
+ */
+export function lineNumbers(text) {
+  const code = codeView(text)
+  const { name, agu, options } = classOf(code)
+  if (offSwitch(code)) return false
+  return (
+    name === 'copernicus' ||
+    findCommands(code, 'linenumbers', NO_ARGS).length > 0 ||
+    (agu && options.includes('linenumbers'))
+  )
+}
+
+/**
+ * The document with its line numbers turned on or off, and the change made
+ * (null when they already were). An article gets lineno at the end of its
+ * preamble, after amsmath, which lineno must follow to number the lines
+ * before display equations.
+ * @param {string} text
+ * @param {boolean} on
+ */
+export function setLineNumbers(text, on) {
+  text = text.replace(/\r\n?/g, '\n')
+  if (lineNumbers(text) === on) return { text, change: null }
+  let code = codeView(text)
+  const { name, agu } = classOf(code)
+  const off = offSwitch(code)
+  if (off) text = cut(text, off.start, off.end)
+  if (on) {
+    if (name !== 'copernicus' && !lineNumbers(text)) {
+      if (agu) text = insertLinesAfter(text, classOf(codeView(text)).dc.start, ['\\linenumbers'])
+      else {
+        // one at the end of the preamble replaces the AGU version's, kept by the switch
+        const kept = findKept(text, 'AGU', 'linenumbers')
+        if (kept) text = cut(text, kept.start, kept.end)
+        code = codeView(text)
+        text = insertLinesBefore(text, beginDocument(code), [
+          ...(loadedPackages(code).has('lineno') ? [] : ['\\usepackage{lineno}']),
+          '\\linenumbers',
+        ])
+      }
+    }
+    return { text, change: 'Turned line numbers on' }
+  }
+  if (name === 'copernicus') {
+    text = insertLinesAfter(text, findEnvironment(codeView(text), 'document').start, ['\\nolinenumbers'])
+  } else {
+    for (const c of findCommands(codeView(text), 'linenumbers', NO_ARGS).reverse())
+      text = cut(text, c.start, c.end)
+    const { dc, options } = classOf(codeView(text))
+    if (agu && options.includes('linenumbers')) {
+      const kept = options.filter(o => o && o !== 'linenumbers')
+      text = replaceSpan(text, dc, `\\documentclass${kept.length ? `[${kept.join(',')}]` : ''}{${dc.args[0].trim()}}`)
+    }
+  }
+  return { text, change: 'Turned line numbers off' }
 }
 
 // ---------------------------------------------------------------------------

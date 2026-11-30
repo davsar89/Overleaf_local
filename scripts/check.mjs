@@ -154,6 +154,10 @@ const bigFile=await upload('big.bin',big)
 assert.equal(sha256(Buffer.from(await (await request(`/project/${id}/file/${bigFile.entity_id}`)).arrayBuffer())),sha256(big))
 await upload('x.txt','in a folder','sub/dir/x.txt');assert((await paths(id)).includes('/data/sub/dir/x.txt'))
 await pause(2000);assert.equal((await compile(id)).status,'success')
+// No project text cap: 9.5 MB of text docs compile (web refused more than 7 MB of characters), and
+// Make a copy below copies them (document-updater refused a structure update over 8 MiB).
+for(let i=1;i<=5;i++)await upload(`notes${i}.tex`,`% ${'x'.repeat(1900000)}\n`)
+await pause(2000);{const c=await compile(id);assert.equal(c.status,'success',JSON.stringify(c).slice(0,500))}
 // Subfolder sources are not compile output (Windows listed chapters\section.tex), on a second compile too.
 await pause(2000);const again=await compile(id,{incrementalCompilesEnabled:true});assert.equal(again.status,'success');assert(!again.outputFiles.some(file=>file.path.includes('section.tex')),JSON.stringify(again.outputFiles.map(f=>f.path)))
 // Open folder: a folder on disk becomes a project named after it and stays its folder (check-folder.mjs
