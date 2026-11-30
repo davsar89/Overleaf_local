@@ -1,5 +1,62 @@
 # Validation record
 
+## 0.2.9: a project opens on its main document, and the editor follows a new one (2026-11-30)
+
+- **The report** (0.2.8 installed): opening the paper showed "Currently, no file is selected",
+  every folder closed, and v5 nowhere in sight. The user: "WTF is it not opening the _v5_ file
+  automatically", "it should be general and robust".
+- **Causes:**
+  - The server was right: Auto order put `journal_versions/` first, so v5 was the main
+    document. The browser was wrong.
+  - On opening, the editor reopened the file open last (upstream). That was most likely the v4
+    copy the folder sync had removed (the browser's storage was not read), so nothing opened,
+    and no folder expanded.
+  - An automatic main document (the folder sync's `ensureRootDocumentIsValid`, a compile)
+    reached no open editor; only a choice made in the editor did. 0.2.8's `leaveArchive`
+    emitted `rootDocUpdated`, but the editor only stored the id. So 0.2.8's "the editor
+    follows" was not true.
+- **Changes:**
+  - `openInitialDoc`: the main document first; the file open last only when there is none.
+    Opening it selects it in the file tree, which expands its folders and scrolls to it.
+  - `ProjectEntityUpdateHandler.setRootDoc` emits `rootDocUpdated` whenever it changes the
+    main document. It is the one owner: `EditorController` and `leaveArchive` no longer emit.
+  - `file-tree-open-context`: a new main document opens until the editor has shown one since
+    the page loaded. A project opened while the folder sync is between deleting the main
+    document and picking another has none yet, so the file open last opens first. After that, a
+    new main document replaces the previous one, an empty editor or a deleted file; another
+    document or a picture stays open.
+- **The paper**, at the user's request ("it should never have been in a journal versions
+  subfolder"):
+  - `paper_v5_acp.tex` moved to the folder's top level, with the app closed;
+    `.latexmkrc` and the paper's AGENTS.md/CLAUDE.md follow.
+  - Its `figures/`, `ref.bib` and `copernicus.cls` paths already resolved from there. The
+    paper's other session built it: 35 pages, no errors.
+- **Tests:**
+  - `check-editor-ui --only=main-doc`, new: a folder project with its main document in
+    `paper/`, opened the ways the user opens projects. Each step waits until the editor shows
+    the main document's `\title`, and its file-tree row is selected and inside the panel. The
+    cases:
+    - **New project > Existing folder** (the first open);
+    - the project list, after a deleted document was open last;
+    - **Open folder** on its folder, after another document was open last;
+    - the main document moved into `old/` with the page open;
+    - the main document deleted while the project was closed, then opened from the list;
+    - the main document deleted in the editor (nothing re-picks it) with another document open
+      last, then a compile picking one after the page opened.
+  - An earlier form of the step (the first five cases, opened by URL) was red on 0.2.8's code at
+    its first case: nothing open and `paper` closed, as in the report.
+  - The sixth case was red until the editor followed a new main document regardless of the
+    file open, as long as none had been shown: without that condition it stays on `notes.tex`.
+    With the changes, all six pass.
+  - The Git merge-histories step failed twice in a row on a race of its own. Once Git is set up,
+    the app's check for new commits opens Sync with Git by itself; the step looked for the
+    dialog just before that, then clicked the toolbar button onto the opening dialog's
+    backdrop, closing it. It now waits for that check first.
+  - Full `check-editor-ui`: all 54 steps pass (template switches and **Set as main document**
+    included). `npm run check`: 23 of 23. `npm test`: 145 tests, 144 pass, 1 skipped.
+  - The 0.2.9 .deb holds the new `openInitialDoc` loop in its frontend bundle and the one
+    `rootDocUpdated` emit in `setRootDoc`.
+
 ## 0.2.8: the main document is never an archived copy (2026-11-30)
 
 - **The report:** the paper project opened a stale v4 copy as its main document after the paper

@@ -14,6 +14,8 @@
 //   it preselected, which then takes it; a folder of two papers asks for the main document (the
 //   check answers the system's folder chooser);
 // - the file tree starts in Auto order (main document first) and its sort menu switches to Name;
+// - a project opens on its main document (selected and revealed in the file tree) from Existing folder,
+//   the project list and Open folder, and the editor follows a new one the folder sync picks;
 // - Set up Git with a remote of its own history: Merge both histories, then Keep my version;
 // - Git: New project > Git repository clones and opens; Tools > Sync with Git shows the edit and
 //   Enter pushes it, as it does a move staged with git mv; Git settings tests the remote; a collaborator's commits make Sync with Git ask
@@ -448,6 +450,55 @@ async function checkFileTreeSort(){
   pass('the sort menu fits the file tree panel and switches to Name (folders first) and back to Auto')
 }
 
+// The main document (in a subfolder, as a paper's can be), however the project is opened (New project >
+// Existing folder, the project list, Open folder) and whenever the folder sync re-picks it: the editor
+// shows it, and the file tree selects it with its folder expanded and in view. Another document, or one
+// since deleted, open last does not stop it; the editor follows the main document from the previous one
+// with the page open (that file moved into old/) and closed (deleted).
+async function checkMainDocument(){
+  const name=`Main document check ${Date.now()}`,dir=path.join(fs.mkdtempSync(path.join(output,'main-doc-')),name)
+  const paper=title=>`\\documentclass{article}\n\\title{${title}}\n\\begin{document}\n\\maketitle\n${'Text. '.repeat(500)}\n\\end{document}\n`
+  const write=(file,text)=>{fs.mkdirSync(path.dirname(path.join(dir,file)),{recursive:true});fs.writeFileSync(path.join(dir,file),text)}
+  write('paper/main.tex',paper('Main'));write('notes.tex','Notes.\n')
+  const shows=title=>until(`the editor and the file tree on the main document "${title}"`,`(()=>{
+    const item=document.querySelector('.file-tree-root-doc'),li=item?.closest('li[role=treeitem]')
+    if(li?.getAttribute('aria-selected')!=='true')return false
+    const r=item.getBoundingClientRect(),p=item.closest('.file-tree-panel').getBoundingClientRect()
+    return r.top>=p.top&&r.bottom<=p.bottom&&(${editorText}).includes(${JSON.stringify(`\\title{${title}}`)})})()`,30000)
+  const fromList=async()=>{await win.loadURL(base+'/project');await clickText('a',name,30000);return openedProject()}
+  await win.loadURL(base+'/project');await openFolderDialog(dir)
+  const project=await openedProject();await shows('Main')
+  pass('New project → Existing folder opens on the main document, paper/main.tex, revealed in the file tree')
+  write('draft.tex',paper('Draft')) // a second document, synced while the page is open
+  await until('draft.tex in the file tree',`!!document.querySelector('li[role=treeitem][aria-label="draft.tex"]')`,30000)
+  await js(`localStorage.setItem('doc.open_id.${project}',JSON.stringify('0123456789abcdef01234567'))`) // a deleted document
+  assert.equal(await fromList(),project);await shows('Main')
+  pass('opening it from the project list shows the main document, not a deleted one that was open last')
+  await clickText('.file-tree li[role=treeitem]','notes.tex');await until('notes.tex open',`(${editorText}).startsWith('Notes.')`,10000)
+  await win.loadURL(base+'/project');chosen=dir;await clickText('button','Open folder')
+  assert.equal(await openedProject(),project);await shows('Main')
+  pass('Open folder on its folder shows the main document, not another one that was open last')
+  fs.mkdirSync(path.join(dir,'old'));fs.renameSync(path.join(dir,'paper/main.tex'),path.join(dir,'old/main.tex'))
+  await shows('Draft')
+  pass('the main document moved into old/ with the page open: the editor and the file tree follow the new one')
+  await win.loadURL(base+'/project');fs.rmSync(path.join(dir,'draft.tex'))
+  assert.equal(await fromList(),project);await shows('Main')
+  pass('the main document deleted while the project was closed: opening it shows the one picked instead')
+  // deleted in the editor (no re-pick), with another document open last: the project opens with no main
+  // document, so on that one, until a compile picks one (as the folder sync can, after the page opened)
+  write('draft.tex',paper('Draft'))
+  await until('draft.tex in the file tree',`!!document.querySelector('li[role=treeitem][aria-label="draft.tex"]')`,30000)
+  const root=await js(`document.querySelector('.file-tree-root-doc').closest('[data-file-id]').dataset.fileId`)
+  await clickText('.file-tree li[role=treeitem]','notes.tex');await until('notes.tex open',`(${editorText}).startsWith('Notes.')`,10000)
+  await win.loadURL(base+'/project')
+  assert.equal(await js(`fetch('/project/${project}/doc/${root}',{method:'DELETE',headers:{'x-csrf-token':document.querySelector('meta[name="ol-csrfToken"]').content}}).then(r=>r.status)`),204)
+  assert.equal(await fromList(),project);await until('notes.tex open',`(${editorText}).startsWith('Notes.')`,30000)
+  // the editor compiles nothing without a main document; a compile by the server's route picks one
+  await js(`fetch('/project/${project}/compile',{method:'POST',headers:{'content-type':'application/json','x-csrf-token':document.querySelector('meta[name="ol-csrfToken"]').content},body:'{}'})`)
+  await shows('Draft')
+  pass('a project opened with no main document moves to the one a compile then picks, from the document open last')
+}
+
 // Tools > Set up Git (in the folder project) with a remote that has a history of its own: Sync offers
 // to merge both histories, the two main.tex clash, and Keep my version settles it (still merging both)
 async function checkMergeHistories(){
@@ -460,7 +511,10 @@ async function checkMergeHistories(){
   await until('the URL typed',`document.querySelector('#git-setup-url').value.startsWith('file:')`,5000)
   await clickText('#git-settings-modal button[type=submit]','Set up Git')
   await until('the toolbar Sync button',`!document.querySelector('#git-settings-modal')&&!!document.querySelector('button[aria-label^="Sync with Git"]')`,30000)
-  // the remote's commit is new to the project: Sync with Git may already be asking
+  // the remote's commit is new to the project: once the check finds it, Sync with Git asks by itself
+  // (a click on the toolbar button while the dialog opens would land on its backdrop and close it)
+  await until('the check for new commits',`!!document.querySelector('#git-sync-modal')||/new commit/.test(document.querySelector('button[aria-label^="Sync with Git"]')?.getAttribute('aria-label'))`,60000)
+  await sleep(500)
   if(!(await js(`!!document.querySelector('#git-sync-modal')`)))await clickText('button[aria-label^="Sync with Git"]','')
   await clickText('#git-sync-modal button[type=submit]:not([disabled])','Sync',30000)
   await clickText('#git-sync-modal button','Merge both histories',60000)
@@ -848,7 +902,7 @@ app.whenReady().then(async()=>{
     // --only=<step>: that step alone
     const only=process.argv.find(arg=>arg.startsWith('--only='))?.slice(7)
     if(only){
-      await {authors:checkAuthors,git:checkGit,'inline-export':checkInlineExport,'sync-word':checkSyncWord}[only]()
+      await {authors:checkAuthors,git:checkGit,'inline-export':checkInlineExport,'main-doc':checkMainDocument,'sync-word':checkSyncWord}[only]()
       console.log(`All ${only} UI checks passed`);app.exit(0);return
     }
     const journalOnly=process.argv.includes('--journal-tools-only')
@@ -858,6 +912,7 @@ app.whenReady().then(async()=>{
       await checkMergeHistories()
       await checkGit()
       await checkOpenFolderButton()
+      await checkMainDocument()
     }
     const projectId=await upload('Editor UI check',prepareProject(),['main.tex','pages.pdf'])
     console.log('… created project '+projectId)

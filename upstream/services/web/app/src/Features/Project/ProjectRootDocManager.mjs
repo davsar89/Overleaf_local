@@ -11,7 +11,6 @@ import ProjectEntityUpdateHandler from './ProjectEntityUpdateHandler.mjs'
 import ProjectGetter from './ProjectGetter.mjs'
 import FileTypeManager from '../Uploads/FileTypeManager.mjs'
 import { archived, pickRootDoc, rankRootDocs } from './TexStructure.mjs'
-import EditorRealTimeController from '../Editor/EditorRealTimeController.mjs'
 import Path from 'node:path'
 import fs from 'node:fs'
 import pLimit from 'p-limit'
@@ -188,13 +187,11 @@ async function leaveArchive(projectId, from, to) {
   if (!archived(root) || archived(from + root.slice(to.length))) return
   const doc = await bestDoc(projectId)
   if (!doc || String(doc._id) === String(project.rootDoc_id)) return
-  const set = await ProjectEntityUpdateHandler.promises.setRootDoc(
+  await ProjectEntityUpdateHandler.promises.setRootDoc(
     projectId,
     doc._id,
     project.rootDoc_id
   )
-  if (set)
-    EditorRealTimeController.emitToRoom(projectId, 'rootDocUpdated', doc._id)
 }
 
 /**

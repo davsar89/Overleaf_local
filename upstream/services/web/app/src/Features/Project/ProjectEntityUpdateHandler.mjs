@@ -225,6 +225,9 @@ async function setRootDoc(projectId, rootDocId, expectedRootDocId = undefined) {
     ).exec()
     if (expectedRootDocId !== undefined && result.matchedCount === 0)
       return null
+    // Desktop: every change of the main document reaches open editors (upstream told them only
+    // of a choice made in the editor, so an automatic one left them on a stale main document)
+    EditorRealTimeController.emitToRoom(projectId, 'rootDocUpdated', rootDocId)
   } else {
     throw new Errors.UnsupportedFileTypeError(
       'invalid file extension for root doc'

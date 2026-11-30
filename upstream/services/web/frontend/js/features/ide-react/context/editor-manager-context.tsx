@@ -64,7 +64,7 @@ export type EditorManager = {
   openDoc: (document: Doc, options?: OpenDocOptions) => Promise<Doc | undefined>
   openDocs: OpenDocuments
   openFileWithId: (fileId: string) => void
-  openInitialDoc: (docId?: string) => Promise<Doc | undefined>
+  openInitialDoc: (rootDocId?: string) => Promise<Doc | undefined>
   isLoading: boolean
   jumpToLine: (options: GotoLineOptions) => void
   debugTimers: React.MutableRefObject<Record<string, number>>
@@ -571,7 +571,7 @@ export const EditorManagerProvider: FC<React.PropsWithChildren> = ({
   )
 
   const openInitialDoc = useCallback(
-    async (fallbackDocId?: string) => {
+    async (rootDocId?: string) => {
       if (deepLinkedDocId) {
         const deepLinkedDoc = findDocEntityById(fileTreeData, deepLinkedDocId)
         if (deepLinkedDoc) {
@@ -585,10 +585,15 @@ export const EditorManagerProvider: FC<React.PropsWithChildren> = ({
         }
       }
 
-      const docId =
-        customLocalStorage.getItem(currentDocumentIdStorageKey) || fallbackDocId
-      if (docId) {
-        return await openDocWithId(docId)
+      // Desktop: a project opens on its main document, which the file tree selects and reveals.
+      // The last open document only when there is no main document (upstream opens it first,
+      // so a copy since deleted or archived left the editor empty or on the wrong version).
+      for (const docId of [
+        rootDocId,
+        customLocalStorage.getItem(currentDocumentIdStorageKey),
+      ]) {
+        const doc = docId && findDocEntityById(fileTreeData, docId)
+        if (doc) return await openDoc(doc)
       }
     },
     [
@@ -597,7 +602,6 @@ export const EditorManagerProvider: FC<React.PropsWithChildren> = ({
       deepLinkedThreadId,
       fileTreeData,
       openDoc,
-      openDocWithId,
       reportDeepLinkedThreadNotFound,
     ]
   )

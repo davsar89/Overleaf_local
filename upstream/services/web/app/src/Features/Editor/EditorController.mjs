@@ -633,21 +633,10 @@ const EditorController = {
     )
   },
 
+  // setRootDoc tells the editors (rootDocUpdated)
   setRootDoc(projectId, newRootDocID, callback) {
-    ProjectEntityUpdateHandler.setRootDoc(
-      projectId,
-      newRootDocID,
-      function (err) {
-        if (err) {
-          return callback(err)
-        }
-        EditorRealTimeController.emitToRoom(
-          projectId,
-          'rootDocUpdated',
-          newRootDocID
-        )
-        callback()
-      }
+    ProjectEntityUpdateHandler.setRootDoc(projectId, newRootDocID, err =>
+      callback(err)
     )
   },
 

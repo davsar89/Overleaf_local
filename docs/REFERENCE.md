@@ -96,6 +96,10 @@ together, and what each check covers.
 - When the main document is moved or renamed into such a folder, in the editor or on disk
   (`git mv main.tex old/`), the automatic choice replaces it. A main document set there with
   **Set as main document** stays.
+- Opening a project opens the main document, not the file open last, selected in the file
+  list with its folders expanded. A new main document the app picks (the folder sync, a
+  compile, a template change) opens if the editor has not shown one since the project
+  opened, or showed the previous one, nothing or a deleted file; another open file stays.
 - A compile always uses the main document, even while another file with its own
   `\documentclass` is open.
 
@@ -524,6 +528,9 @@ is 1600 px wide, and xvfb-run's default 1280 px screen squeezes it):
 - the file view's PDF scale, and drawing only what's on screen at high zoom;
 - the window title; the main document's mark, Recompile with another file open,
   **Set as main document**;
+- the main document on opening from **Existing folder**, the project list and **Open folder**
+  (also after another or a deleted file was open last), and after the folder sync re-picks it,
+  with the page open or closed;
 - the Tools menu: an AGU switch opening `main_agu.tex` as the new main document, and the
   PU estimate; typing in the author block opening **Authors and affiliations** (the title
   stays editable), a Save that renumbers; **Format > Line numbers in PDF** and its

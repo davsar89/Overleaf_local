@@ -25,6 +25,8 @@ import { FileRef } from '../../../../../types/file-ref'
 import { useLayoutContext } from '@/shared/context/layout-context'
 import { isVisualEditorAvailable } from '@/features/source-editor/utils/visual-editor'
 import { isMarkdownFile } from '@/features/source-editor/utils/file'
+import { useFileTreeData } from '@/shared/context/file-tree-data-context'
+import { findInTree } from '@/features/file-tree/util/find-in-tree'
 
 const FileTreeOpenContext = createContext<
   | {
@@ -51,7 +53,8 @@ export const FileTreeOpenProvider: FC<React.PropsWithChildren> = ({
   const { openDocWithId, openInitialDoc } = useEditorManagerContext()
   const { currentDocumentId } = useEditorOpenDocContext()
   const { showVisualForFile } = useEditorPropertiesContext()
-  const { setOpenFile } = useLayoutContext()
+  const { openFile: shownFile, setOpenFile } = useLayoutContext()
+  const { fileTreeData } = useFileTreeData()
   const [openEntity, setOpenEntity] = useState<
     FileTreeDocumentFindResult | FileTreeFileRefFindResult | null
   >(null)
@@ -151,12 +154,41 @@ export const FileTreeOpenProvider: FC<React.PropsWithChildren> = ({
 
   // Open a document once the file tree and project are ready
   const initialOpenDoneRef = useRef(false)
+  const previousRootDocIdRef = useRef(rootDocId)
   useEffect(() => {
     if (fileTreeReady && projectJoined && !initialOpenDoneRef.current) {
       initialOpenDoneRef.current = true
+      previousRootDocIdRef.current = rootDocId
       openInitialDoc(rootDocId)
     }
   }, [fileTreeReady, openInitialDoc, projectJoined, rootDocId])
+
+  // Desktop: a new main document (the folder sync or a compile re-picked it, often right after the
+  // project opened) opens until the editor has shown one since the page loaded; then it replaces the
+  // previous main document, an empty editor or a deleted document, and another file stays open.
+  const mainShownRef = useRef(false)
+  useEffect(() => {
+    if (currentDocumentId && currentDocumentId === rootDocId) {
+      mainShownRef.current = true
+    }
+  }, [currentDocumentId, rootDocId])
+  useEffect(() => {
+    const previous = previousRootDocIdRef.current
+    previousRootDocIdRef.current = rootDocId
+    if (!initialOpenDoneRef.current || !rootDocId || rootDocId === previous) {
+      return
+    }
+    const shown = shownFile?.id ?? currentDocumentId
+    if (
+      !mainShownRef.current ||
+      !shown ||
+      shown === previous ||
+      !fileTreeData ||
+      !findInTree(fileTreeData, shown)
+    ) {
+      openDocWithId(rootDocId)
+    }
+  }, [rootDocId, shownFile, currentDocumentId, fileTreeData, openDocWithId])
 
   const value = useMemo(() => {
     return {
