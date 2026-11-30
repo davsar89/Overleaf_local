@@ -10,7 +10,8 @@ import ProjectEntityHandler from './ProjectEntityHandler.mjs'
 import ProjectEntityUpdateHandler from './ProjectEntityUpdateHandler.mjs'
 import ProjectGetter from './ProjectGetter.mjs'
 import FileTypeManager from '../Uploads/FileTypeManager.mjs'
-import { pickRootDoc, rankRootDocs } from './TexStructure.mjs'
+import { archived, pickRootDoc, rankRootDocs } from './TexStructure.mjs'
+import EditorRealTimeController from '../Editor/EditorRealTimeController.mjs'
 import Path from 'node:path'
 import fs from 'node:fs'
 import pLimit from 'p-limit'
@@ -35,7 +36,18 @@ function setRootDocAutomaticallyInBackground(projectId) {
 }
 
 // Desktop: the main document is the best-looking full document (TexStructure.pickRootDoc), not
-// the first or smallest file with a \documentclass
+// the first or smallest file with a \documentclass. Its doc, if any.
+async function bestDoc(projectId) {
+  const docs = await ProjectEntityHandler.promises.getAllDocs(projectId)
+  const rootPath = pickRootDoc(
+    Object.entries(docs).map(([path, doc]) => ({
+      path: path.slice(1),
+      content: doc.lines.join('\n'),
+    }))
+  )
+  return rootPath ? docs[`/${rootPath}`] : undefined
+}
+
 async function setRootDocAutomatically(projectId) {
   const project = await ProjectGetter.promises.getProject(projectId, {
     rootFolder: 1,
@@ -51,14 +63,7 @@ async function setRootDocAutomatically(projectId) {
     if (rootResourcePath)
       return { rootDocId: project.rootDoc_id, rootResourcePath }
   }
-  const docs = await ProjectEntityHandler.promises.getAllDocs(projectId)
-  const rootPath = pickRootDoc(
-    Object.entries(docs).map(([path, doc]) => ({
-      path: path.slice(1),
-      content: doc.lines.join('\n'),
-    }))
-  )
-  const doc = rootPath && docs[`/${rootPath}`]
+  const doc = await bestDoc(projectId)
   if (doc?._id) {
     const result = await ProjectEntityUpdateHandler.promises.setRootDoc(
       projectId,
@@ -164,6 +169,35 @@ async function setRootDocFromName(projectId, rootDocName) {
 }
 
 /**
+ * Desktop: a main document moved or renamed into an archive folder (TexStructure.archived), by
+ * itself or with its folder, stops being the main one: the automatic choice replaces it and the
+ * editor follows. `from` and `to` are the moved entity's paths. One chosen there stays.
+ */
+async function leaveArchive(projectId, from, to) {
+  const project = await ProjectGetter.promises.getProject(projectId, {
+    rootFolder: 1,
+    rootDoc_id: 1,
+  })
+  const root =
+    project?.rootDoc_id &&
+    (await ProjectEntityHandler.promises.getDocPathFromProjectByDocId(
+      project,
+      project.rootDoc_id
+    ))
+  if (!root || !(root === to || root.startsWith(`${to}/`))) return
+  if (!archived(root) || archived(from + root.slice(to.length))) return
+  const doc = await bestDoc(projectId)
+  if (!doc || String(doc._id) === String(project.rootDoc_id)) return
+  const set = await ProjectEntityUpdateHandler.promises.setRootDoc(
+    projectId,
+    doc._id,
+    project.rootDoc_id
+  )
+  if (set)
+    EditorRealTimeController.emitToRoom(projectId, 'rootDocUpdated', doc._id)
+}
+
+/**
  * @param {ObjectId | string} projectId
  */
 async function ensureRootDocumentIsValid(projectId) {
@@ -203,6 +237,7 @@ const ProjectRootDocManager = {
     findRootDocFileFromDirectory,
     setRootDocFromName,
     ensureRootDocumentIsValid,
+    leaveArchive,
   },
 }
 

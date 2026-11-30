@@ -68,7 +68,8 @@ Then open **Local Overleaf Desktop** from the applications menu, or run
 - The main document is guessed: the file that reads as the whole paper. Change it with
   right-click > **Set as main document**. It is shown semi-bold with a home icon.
   Supplementary material is only preferred when explicitly selected or when no manuscript
-  candidate exists. Changing the main document clears the previous preview and compiles the
+  candidate exists. A copy in an archive folder (`old/`, `backup/`, `archive/` ...) is never
+  picked while another document exists, and the main document moved into one is replaced. Changing the main document clears the previous preview and compiles the
   new main document, including after a template change and with auto compile off.
   Builds have no extra cooldown; typing is debounced and builds for one project run
   one at a time.

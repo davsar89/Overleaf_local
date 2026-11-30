@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {fileTreeOrder,pickRootDoc,rankRootDocs,references,resolveReference} from '../upstream/services/web/app/src/Features/Project/TexStructure.mjs'
+import {archived,fileTreeOrder,pickRootDoc,rankRootDocs,references,resolveReference} from '../upstream/services/web/app/src/Features/Project/TexStructure.mjs'
 
 const paper=String.raw`\documentclass{article}
 \usepackage{graphicx}
@@ -92,4 +92,18 @@ test('supplementary documents do not outrank manuscripts, even when longer and n
 
 test('an explicit standalone root also takes precedence over a manuscript', () => {
   assert.equal(pickRootDoc(files({'paper.tex': paper, 'diagram.tex': formula.replace('{article}', '{standalone}'), '.latexmkrc': "@default_files = ('diagram.tex');"})), 'diagram.tex')
+})
+
+test('a document in an archive folder only when no other is left; the latest version; Copernicus \\Author', () => {
+  const acp=paper.replace('\\documentclass{article}','\\documentclass[acp]{copernicus}').replace('\\author{A. Author}','\\Author[1]{A.}{Author}')
+  // the user's paper: an archived copy (longer), the arXiv copy (longer) and the journal's v5
+  assert.deepEqual(rankRootDocs(files({'old/paper_v4_arxiv.tex':paper+'Text. '.repeat(3000),'arxiv/paper_v4_arxiv.tex':paper+'Text. '.repeat(500),'journal_versions/paper_v5_acp.tex':acp})),
+    ['journal_versions/paper_v5_acp.tex','arxiv/paper_v4_arxiv.tex'])
+  // \Author counts as \author: the slightly longer Copernicus paper wins
+  assert.equal(pickRootDoc(files({'a/one.tex':paper,'b/two.tex':acp+'Text. '.repeat(100)})),'b/two.tex')
+  // declared or alone
+  assert.equal(pickRootDoc(files({'old/main.tex':paper,'notes.tex':formula,'.latexmkrc':"@default_files = ('old/main.tex');"})),'notes.tex')
+  assert.equal(pickRootDoc(files({'backup_2023/main.tex':paper})),'backup_2023/main.tex')
+  for(const [path,expected] of [['old/a.tex',true],['paper/v4_old/a.tex',true],['Archive/a.tex',true],['/old/a.tex',true],
+    ['bold/a.tex',false],['folder/a.tex',false],['old.tex',false],['journal_versions/a.tex',false]])assert.equal(archived(path),expected,path)
 })

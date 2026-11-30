@@ -180,6 +180,15 @@ const before=await projectCount()
 assert.equal((await openFolder('No tex',{'notes.txt':'x'})).error.key,'folder_has_no_tex_file')
 assert.equal((await openFolder('Missing',{})).error.key,'folder_not_found')
 assert.equal(await projectCount(),before)
+// The main document moved on disk into an archive folder (git mv main.tex old/) stops being the
+// main one: the folder sync moves the doc, and the automatic choice replaces it.
+const draft=title=>`\\documentclass{article}\n\\title{${title}}\n\\begin{document}\n\\maketitle\n${'Text. '.repeat(500)}\n\\end{document}\n`
+const moved=(await openFolder('Archive check',{'main.tex':draft('Main'),'draft.tex':draft('Draft')})).result.projectId
+assert.equal(await rootOf(moved),'main.tex')
+fs.mkdirSync(path.join(work,'Archive check','old'));fs.renameSync(path.join(work,'Archive check','main.tex'),path.join(work,'Archive check','old','main.tex'))
+await request(`/project/${moved}`) // opening the project syncs its folder
+for(let i=0;i<100&&(await rootOf(moved))!=='draft.tex';i++)await pause(200)
+assert.deepEqual((await paths(moved)).sort(),['/draft.tex','/old/main.tex']);assert.equal(await rootOf(moved),'draft.tex')
 // Make a copy (Windows: \main.tex broke the folder structure, so every copy failed).
 const copy=await (await request(`/Project/${id}/clone`,{method:'POST',headers:json,body:JSON.stringify({projectName:'Copy check'})})).json()
 assert.deepEqual((await paths(copy.project_id)).sort(),(await paths(id)).sort());await pause(1000);assert.equal((await compile(copy.project_id)).status,'success')

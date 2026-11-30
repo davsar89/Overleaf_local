@@ -88,8 +88,14 @@ together, and what each check covers.
 - After a ZIP import, opening a folder or cloning, it is the file that reads as the whole
   document: one with `\documentclass` that no other file includes.
 - It prefers a title, sections and a bibliography, more included files and text, a name
-  like `main` or `paper` (not `test`, `figure` or `response`), a shallower folder and a
-  newer date.
+  like `main` or `paper` (not `test`, `figure` or `response`), the latest version in the
+  names (`paper_v5` over `paper_v4`), a shallower folder and a newer date.
+- A file in an archive folder (a folder named `old`, `v4_old`, `archive`, `backup`,
+  `obsolete` ...) is chosen only when no other document is left, even if `.latexmkrc` or
+  `% !TEX root` names it.
+- When the main document is moved or renamed into such a folder, in the editor or on disk
+  (`git mv main.tex old/`), the automatic choice replaces it. A main document set there with
+  **Set as main document** stays.
 - A compile always uses the main document, even while another file with its own
   `\documentclass` is open.
 

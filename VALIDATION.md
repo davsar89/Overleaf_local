@@ -1,5 +1,43 @@
 # Validation record
 
+## 0.2.8: the main document is never an archived copy (2026-11-30)
+
+- **The report:** the paper project opened a stale v4 copy as its main document after the paper
+  became `journal_versions/..._v5_acp.tex`. The user: "if it is in the old folder it SHOULD
+  NEVER BE PICKED"; it "should have defaulted to v5".
+- **The user's project, on a copy:** the app's profile (Mongo, Redis, history, folder link)
+  and the folder's 924 mirrored files, in tmpfs. The link pointed at the copied folder and
+  Mongo's replica set at 127.0.0.5, so nothing reached the installed app or the real folder.
+  - Before opening it, the main document was the root `paper_v4_acp.tex`.
+    Its text equalled the link's base, so there were no unsynced edits.
+  - The other session had moved that file to `old/`, with two comment lines, and added a
+    `.latexmkrc` naming v5.
+  - Opening the project (its folder sync) deleted the root doc and added `old/...` as a new
+    doc, and the main document became `journal_versions/paper_v5_acp.tex`.
+  - Nothing was written to the folder.
+- **Without `.latexmkrc`, the ranking was wrong on that project:**
+  - 0.2.7 picked `old/paper_v4_arxiv.tex`;
+  - without `old/` it would still have picked `arxiv/..._v4_arxiv.tex`, because Copernicus's
+    `\Author` did not count as an author and nothing preferred v5 over v4.
+- **Changes** (`TexStructure.rankRootDocs`):
+  - a document in an archive folder (`old`, `v4_old`, `archive`, `backup`, `obsolete` ...)
+    is a candidate only when no other is left, even when declared;
+  - `\Author` counts as `\author`;
+  - the highest `v<n>` among the candidates' names scores 2.
+  - On the copied project, v5 now comes first with or without `.latexmkrc`.
+- **Moves:** `ProjectRootDocManager.leaveArchive` runs after every move and rename, in the
+  editor or by the folder sync. When a main document goes into an archive folder (by itself
+  or with its folder), the automatic choice replaces it and the editor follows. One the user
+  sets there stays.
+- **Tests:**
+  - `test/tex-structure.test.mjs`: the paper's three copies, `\Author`, a declared archived
+    root, an archived document alone, and `archived()` on folder names (`bold/` and
+    `journal_versions/` are not archives).
+  - `npm run check`, a new step: a folder project's `main.tex` moved on disk to `old/`; after
+    opening, the doc is at `old/main.tex` and the main document is `draft.tex`.
+    - Without the move hook it failed: the main document followed the file to `old/main.tex`.
+    - With it, all 23 steps pass.
+  - `npm test`: 145 tests, 144 pass, 1 skipped.
 ## 0.2.7: Sync with Git after a staged deletion (2026-11-30)
 
 - **The failure:** Sync with Git stopped with "Git failed." whenever the folder held a deletion

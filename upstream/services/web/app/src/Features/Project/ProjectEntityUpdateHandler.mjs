@@ -16,6 +16,7 @@ import ProjectGetter from './ProjectGetter.mjs'
 import ProjectHelper from './ProjectHelper.mjs'
 import ProjectLocator from './ProjectLocator.mjs'
 import ProjectOptionsHandler from './ProjectOptionsHandler.mjs'
+import ProjectRootDocManager from './ProjectRootDocManager.mjs'
 import ProjectUpdateHandler from './ProjectUpdateHandler.mjs'
 import ProjectEntityMongoUpdateHandler from './ProjectEntityMongoUpdateHandler.mjs'
 import SafePath from './SafePath.mjs'
@@ -929,6 +930,12 @@ const addFolder = wrapWithLock(
   }
 )
 
+// Desktop: the move is done; a main document it put in an archive folder is replaced
+const leaveArchive = (projectId, from, to) =>
+  ProjectRootDocManager.promises
+    .leaveArchive(projectId, from, to)
+    .catch(err => logger.warn({ err, projectId }, 'main document not replaced'))
+
 const moveEntity = wrapWithLock(
   async function (
     projectId,
@@ -973,13 +980,15 @@ const moveEntity = wrapWithLock(
       logger.error({ err }, 'error sending tpds update')
     }
 
-    return await DocumentUpdaterHandler.promises.updateProjectStructure(
+    const result = await DocumentUpdaterHandler.promises.updateProjectStructure(
       projectId,
       projectHistoryId,
       userId,
       changes,
       source
     )
+    await leaveArchive(projectId, startPath, endPath)
+    return result
   }
 )
 
@@ -1032,13 +1041,15 @@ const renameEntity = wrapWithLock(
     } catch (err) {
       logger.error({ err }, 'error sending tpds update')
     }
-    return await DocumentUpdaterHandler.promises.updateProjectStructure(
+    const result = await DocumentUpdaterHandler.promises.updateProjectStructure(
       projectId,
       projectHistoryId,
       userId,
       changes,
       source
     )
+    await leaveArchive(projectId, startPath, endPath)
+    return result
   }
 )
 

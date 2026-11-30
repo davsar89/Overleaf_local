@@ -69,6 +69,16 @@ export function resolveReference(paths, fromPath, ref, extraDirs = []) {
   return null
 }
 
+// a folder of copies no longer in use: old/, v4_old/, archive/, backup/, obsolete/ ...
+const ARCHIVE =
+  /(?:^|[^a-z])(old|archived?|archives|backups?|bak|obsolete|deprecated|superseded|outdated|attic|trash|unused)(?:[^a-z]|$)/i
+/** Whether a file lies in an archive folder: its documents are main only when no other is left. */
+export const archived = path =>
+  path
+    .split('/')
+    .slice(0, -1)
+    .some(dir => ARCHIVE.test(dir))
+
 const documentClass = text =>
   uncommented(text.slice(0, 30000))
     .match(/^\s*\\documentclass\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/m)?.[1]
@@ -76,17 +86,20 @@ const documentClass = text =>
 
 /**
  * The paths that may be the main document, likeliest first (none when no .tex file has a
- * \documentclass). Files another one includes, subfiles children and files pointing elsewhere
- * with "% !TEX root" are out; standalone figures only when nothing else is left, supplements
- * only when no manuscript is, and only the declared roots when there are some. The rest are
- * scored: looks like a full document (title, abstract, sections, bibliography), includes other
- * files, longer, a name like main/paper, shallow, newest.
+ * \documentclass). Documents in archive folders only when no other is left, declared or not.
+ * Files another one includes, subfiles children and files pointing elsewhere with
+ * "% !TEX root" are out; standalone figures only when nothing else is left, supplements only
+ * when no manuscript is, and only the declared roots when there are some. The rest are scored:
+ * looks like a full document (title, abstract, sections, bibliography), includes other files,
+ * longer, a name like main/paper, the latest version (paper_v5 over paper_v4), shallow, newest.
  */
 export function rankRootDocs(files) {
   const paths = new Set(files.map(file => file.path))
   const tex = files.filter(file => TEX_FILE.test(file.path))
-  const withClass = tex.filter(file => documentClass(file.content) != null)
-  if (withClass.length === 0) return []
+  const all = tex.filter(file => documentClass(file.content) != null)
+  if (all.length === 0) return []
+  const current = all.filter(file => !archived(file.path))
+  const withClass = current.length ? current : all
 
   const children = new Set()
   const rootTargets = new Set()
@@ -147,6 +160,11 @@ export function rankRootDocs(files) {
   const mtimes = new Set(pool.map(file => file.mtime).filter(Boolean))
   const newest = mtimes.size > 1 ? Math.max(...mtimes) : null
   const depth = file => file.path.split('/').length - 1
+  // the latest of several versions in the names: paper_v5 over paper_v4
+  const version = file =>
+    Number(Path.basename(file.path).match(/(?<![a-z])v(\d+)(?!\d)/i)?.[1])
+  const versions = pool.map(version).filter(v => !Number.isNaN(v))
+  const latest = new Set(versions).size > 1 ? Math.max(...versions) : null
   const score = file => {
     const text = uncommented(file.content)
     const has = regex => (regex.test(text) ? 1 : 0)
@@ -156,7 +174,7 @@ export function rankRootDocs(files) {
       3 * has(/\\begin\s*\{document\}/) +
       has(/\\title\b/) +
       has(/\\maketitle\b/) +
-      has(/\\author\b/) +
+      has(/\\[Aa]uthor\b/) + // Copernicus: \Author
       has(/\\begin\s*\{abstract\}/) +
       has(/\\(section|chapter)\b/) +
       has(/\\(bibliography|printbibliography|addbibresource)\b/) +
@@ -172,6 +190,7 @@ export function rankRootDocs(files) {
         ? 3
         : 0) -
       depth(file) +
+      (latest != null && version(file) === latest ? 2 : 0) +
       (newest != null && file.mtime === newest ? 1 : 0)
     )
   }
