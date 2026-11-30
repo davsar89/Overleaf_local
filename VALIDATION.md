@@ -924,9 +924,10 @@ untouched:
   Frontend compiler/log tests: 6 passed. Desktop unit suite: 118 passed, one platform-specific skip.
   Frontend compilation and the standard API integration suite passed.
 
-Run `OVERLEAF_CHECK_URL=<test server> node scripts/check-main-document.mjs [folder]`
+Run `OVERLEAF_CHECK_URL=<test server> node scripts/check-main-document.mjs [folder main.tex]`
 for the new API regression checks. This creates test projects, so use a test profile.
-The optional folder is read and imported; its files are not modified or committed.
+The optional folder is read and imported, and must get `main.tex` as its main document; its
+files are not modified or committed.
 
 
 Final installer checks passed on **Ubuntu 22.04 and Ubuntu 24.04**, using the

@@ -65,6 +65,6 @@ if(process.argv[2]){
   const folder=path.resolve(process.argv[2]);const original={}
   for(const name of fs.readdirSync(folder)) if(/\.(tex|bib|cls|sty|png|bst|cfg)$/i.test(name)) original[name]=fs.readFileSync(path.join(folder,name))
   originalId=await openFolder('Original folder import regression',original)
-  assert.equal((await state(originalId)).rootDocPath,'paper_full.tex')
+  assert.equal((await state(originalId)).rootDocPath,process.argv[3]) // the main document it must get
 }
 console.log(JSON.stringify({projectId:id,editor:`${base}/project/${id}`,originalId,earlyFailureId:early,checks:'open folder, main PDF content, GMD conversion, repeated compile diagnostics, recovery, startup failure',pdfChecks:work}))
