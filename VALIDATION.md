@@ -36,6 +36,7 @@
     `"layer"` on a one-line `lineno` paragraph and flashing its sentence, Shift+right-click,
     Escape, scroll, **Copy** disabled/enabled states, clipboard copy, double-click jump) and
     visually verified `ui-sync-code.png` and `ui-pdf-context-menu.png`.
+  - Installed `local-overleaf-desktop 0.2.12` over `0.2.11` on this Ubuntu 22.04 workstation.
 - **Installer:**
   - `local-overleaf-desktop_0.2.12_amd64.deb`: 1,539,713,314 bytes, SHA-256
     `bcce02ff19881038e6d07cbfe3b068fcf75af3f53d632599059479388bd06d86`.
