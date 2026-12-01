@@ -141,7 +141,11 @@ together, and what each check covers.
 - **Clear cached files** (logs pane) empties the compile folder, then compiles again
   (upstream only emptied it, which left the old error showing).
 - Right-clicking the compiled PDF opens **Copy** (enabled when PDF text is selected) and
-  **Go to code location** (Shift+right-click keeps the browser's own menu).
+  **Go to code location** (Shift+right-click keeps the browser's own menu). Both right-click
+  and double-click align the clicked word and its sentence from the PDF against the LaTeX
+  source around SyncTeX's line (`util/sync-words.ts`), selecting the exact occurrence (even
+  when a word repeats on a one-line paragraph, is hyphenated across lines, or sits beside
+  inline math or citations) and briefly highlighting its sentence in the editor.
 - **Go to code location in PDF** (the arrow, or right-click > Jump to location in PDF)
   marks the cursor's word in orange over its sentence in yellow (`util/sync-words.ts`).
   SyncTeX ignores the column and gives every typeset line of the source line, so a

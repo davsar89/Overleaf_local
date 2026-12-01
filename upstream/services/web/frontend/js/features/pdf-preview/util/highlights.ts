@@ -1,10 +1,25 @@
 import { PDFJS } from '@/features/pdf-preview/util/pdf-js'
 import { PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs'
 import { HighlightData, SyncHighlights } from './types'
-import { pdfWords, refine } from './sync-words'
+import { pdfClickContext, PdfSyncContext, pdfWords, refine } from './sync-words'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { TextItem } from 'pdfjs-dist/types/src/display/api'
 import { debugConsole } from '@/utils/debugging'
+
+async function pageWords(
+  pdf: PDFDocumentProxy,
+  pageNumber: number,
+  context: CanvasRenderingContext2D
+) {
+  const page = await pdf.getPage(pageNumber)
+  const { items, styles } = await page.getTextContent()
+  const widthOf = (text: string, item: TextItem) => {
+    context.font = `10px ${styles[item.fontName!]?.fontFamily ?? 'serif'}`
+    return context.measureText(text).width
+  }
+  const texts = items.flatMap(item => ('str' in item ? [item] : []))
+  return pdfWords(pageNumber, page.view[3], texts, widthOf)
+}
 
 /**
  * Narrows SyncTeX's boxes to the cursor's word and its sentence (sync-words.ts), measuring text
@@ -19,14 +34,7 @@ export async function refineHighlights(
       const context = document.createElement('canvas').getContext('2d')!
       const words = []
       for (const number of new Set(boxes.map(box => box.page))) {
-        const page = await pdf.getPage(number)
-        const { items, styles } = await page.getTextContent()
-        const widthOf = (text: string, item: TextItem) => {
-          context.font = `10px ${styles[item.fontName!]?.fontFamily ?? 'serif'}`
-          return context.measureText(text).width
-        }
-        const texts = items.flatMap(item => ('str' in item ? [item] : []))
-        words.push(...pdfWords(number, page.view[3], texts, widthOf))
+        words.push(...(await pageWords(pdf, number, context)))
       }
       const refined = refine(boxes, words, line, column)
       if (refined) return refined
@@ -35,6 +43,25 @@ export async function refineHighlights(
     debugConsole.error(error)
   }
   return { word: [], sentence: boxes }
+}
+
+/** Word and sentence context around a PDF click, for word-accurate PDF -> Code sync. */
+export async function extractPdfContext(
+  pdf: PDFDocumentProxy | null | undefined,
+  position: { page: number; offset: { left: number; top: number } }
+): Promise<PdfSyncContext | undefined> {
+  try {
+    if (!pdf) return undefined
+    const context = document.createElement('canvas').getContext('2d')!
+    const words = await pageWords(pdf, position.page + 1, context)
+    return (
+      pdfClickContext(words, position.offset.left, position.offset.top) ??
+      undefined
+    )
+  } catch (error) {
+    debugConsole.error(error)
+    return undefined
+  }
 }
 
 export function buildHighlightElement(

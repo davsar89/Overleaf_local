@@ -44,8 +44,9 @@ export function sourceWords(line: string) {
   const words: { key: string; from: number; to: number }[] = []
   let word = ''
   let from = 0
-  const end = (at: number) => {
-    if (word) words.push({ key: keyOf(word), from, to: at })
+  let to = 0
+  const end = () => {
+    if (word) words.push({ key: keyOf(word), from, to })
     word = ''
   }
   const skipGroup = (i: number, open: string, close: string) => {
@@ -60,7 +61,7 @@ export function sourceWords(line: string) {
     if (c === '%') break
     const math = /^(\$\$?|\\[([])/.exec(line.slice(i, i + 2))?.[0]
     if (math) {
-      end(i)
+      end()
       const close = math.replace('(', ')').replace('[', ']')
       const at = line.indexOf(close, i + math.length)
       i = at < 0 ? line.length : at + close.length
@@ -71,8 +72,9 @@ export function sourceWords(line: string) {
       if (LETTERS.test(name)) {
         if (!word) from = start
         word += name.toLowerCase().replace('aa', 'a')
+        to = i
       } else if (!IN_WORD.test(name)) {
-        end(start)
+        end()
         if (SILENT.test(name)) {
           while (line[i] === ' ') i++
           while (line[i] === '[') i = skipGroup(i, '[', ']')
@@ -85,12 +87,13 @@ export function sourceWords(line: string) {
       if (!word) from = i
       word += c
       i++
+      to = i
     } else {
-      end(i)
+      end()
       i++
     }
   }
-  end(line.length)
+  end()
   return words
 }
 
@@ -124,7 +127,7 @@ export function pdfWords(
         ],
         upper: /^\p{Lu}/u.test(match[0]),
         stop: /^[)\]'"’”]*[.!?]/.test(after),
-        hyphen: item.hasEOL && /^[-\u00ad]$/.test(after),
+        hyphen: /^[-\u00ad]$/.test(after),
       })
     }
   }
@@ -183,6 +186,49 @@ function rectangles(parts: Part[]): HighlightData[] {
   })
 }
 
+// Rejoin words broken across a line (or page) by a trailing hyphen.
+function joinHyphens(words: PdfWord[]) {
+  const out: PdfWord[] = []
+  for (const word of words) {
+    const last = out[out.length - 1]
+    const prev = last?.parts[last.parts.length - 1]
+    const next = word.parts[0]
+    if (last?.hyphen && (next.page > prev.page || next.top > prev.top + 1))
+      out[out.length - 1] = {
+        ...word,
+        key: last.key + word.key,
+        parts: [...last.parts, ...word.parts],
+        upper: last.upper,
+      }
+    else out.push(word)
+  }
+  return out
+}
+
+// Sentence around `anchor`: within 60 words each way, the same type size and no vertical jump
+// over 1.5 lines (into display maths or a footnote).
+function sentenceBounds(
+  text: PdfWord[],
+  anchor: number,
+  pitch: number,
+  size = text[anchor].parts[0].size
+) {
+  const same = (i: number) =>
+    i === anchor || Math.abs(text[i].parts[0].size - size) <= 0.15 * size
+  const joined = (i: number, j: number) =>
+    same(i) &&
+    same(j) &&
+    !endsBetween(text[i], text[j]) &&
+    text[j].parts[0].top - text[i].parts[text[i].parts.length - 1].top <=
+      1.5 * pitch
+  let start = anchor
+  while (start > 0 && anchor - start < 60 && joined(start - 1, start)) start--
+  let end = anchor
+  while (end < text.length - 1 && end - anchor < 60 && joined(end, end + 1))
+    end++
+  return { start, end }
+}
+
 /**
  * The cursor's word and its sentence in the PDF, or null when the source line's words can't be
  * found in its SyncTeX boxes (the caller then shows the boxes). `words` are those of the boxes'
@@ -198,19 +244,9 @@ export function refine(
   const left = Math.min(...boxes.map(b => b.h))
   const right = Math.max(...boxes.map(b => b.h + b.width))
   const centre = (p: Part) => p.x + p.width / 2
-  const text: PdfWord[] = []
-  for (const word of words) {
-    if (centre(word.parts[0]) < left || centre(word.parts[0]) > right) continue
-    const last = text[text.length - 1]
-    if (last?.hyphen)
-      text[text.length - 1] = {
-        ...word,
-        key: last.key + word.key,
-        parts: [...last.parts, ...word.parts],
-        upper: last.upper,
-      }
-    else text.push(word)
-  }
+  const text = joinHyphens(
+    words.filter(w => centre(w.parts[0]) >= left && centre(w.parts[0]) <= right)
+  )
   // SyncTeX measures v from the MediaBox's top, `top` from the CropBox's, which lies inside it
   // (Copernicus: 8.5 pt lower): the shift is the one whose boxes hold most of the line's words
   const source = sourceWords(line)
@@ -249,8 +285,6 @@ export function refine(
   }
   const anchor = candidates[at]
 
-  // its sentence, within 60 words each way, the same type size and no drop of more than 1.5
-  // lines (to display maths or a footnote); a line's pitch is the least gap between the boxes
   const size = text[anchor].parts[0].size
   const gaps = boxes.flatMap(a =>
     boxes
@@ -258,29 +292,235 @@ export function refine(
       .map(b => b.v - a.v)
   )
   const pitch = gaps.length ? Math.min(...gaps) : 1.2 * size
-  const same = (w: PdfWord) => Math.abs(w.parts[0].size - size) <= 0.15 * size
-  const joined = (a: PdfWord, b: PdfWord) =>
-    same(a) &&
-    same(b) &&
-    !endsBetween(a, b) &&
-    b.parts[0].top - a.parts[a.parts.length - 1].top <= 1.5 * pitch
-  let start = anchor
-  while (
-    start > 0 &&
-    anchor - start < 60 &&
-    joined(text[start - 1], text[start])
-  )
-    start--
-  let end = anchor
-  while (
-    end < text.length - 1 &&
-    end - anchor < 60 &&
-    joined(text[end], text[end + 1])
-  )
-    end++
+  const { start, end } = sentenceBounds(text, anchor, pitch)
 
   return {
     word: rectangles(text[anchor].parts),
     sentence: rectangles(text.slice(start, end + 1).flatMap(w => w.parts)),
   }
+}
+
+export type PdfSyncContext = {
+  words: string[]
+  at: number
+  start: number
+  end: number
+}
+
+export type SourceDoc = {
+  lines: number
+  line(n: number): { from: number; text: string }
+}
+
+/** PDF -> Code context around a click point (x, top): clicked word, sentence and nearby prose. */
+export function pdfClickContext(
+  words: PdfWord[],
+  x: number,
+  top: number
+): PdfSyncContext | null {
+  let clicked: PdfWord | undefined
+  let best = Infinity
+  for (const w of words) {
+    const p = w.parts[0]
+    const d =
+      Math.max(0, p.x - x, x - (p.x + p.width)) +
+      4 *
+        Math.max(0, p.top - 0.95 * p.size - top, top - (p.top + 0.35 * p.size))
+    if (d < best) [best, clicked] = [d, w]
+  }
+  if (!clicked || best > 60) return null
+
+  const p0 = clicked.parts[0]
+  // Median size on the clicked line keeps body prose even when clicking inline-math subscripts
+  // and drops smaller lineno margin numbers (e.g. 8.52pt vs 9.96pt).
+  const sizes = words
+    .filter(w => Math.abs(w.parts[0].top - p0.top) <= Math.max(p0.size, 6))
+    .map(w => w.parts[0].size)
+    .sort((a, b) => a - b)
+  const size = sizes[Math.floor(sizes.length / 2)] ?? p0.size
+  const sameSize = words.filter(
+    w => w === clicked || Math.abs(w.parts[0].size - size) <= 0.12 * size
+  )
+  // Split nearby lines at column gutters (> 1.8 * size) and keep the column holding `clicked`
+  const lines: PdfWord[][] = []
+  for (const w of sameSize) {
+    if (Math.abs(w.parts[0].top - p0.top) > 6 * size) continue
+    const line = lines.find(
+      l => Math.abs(l[0].parts[0].top - w.parts[0].top) < 1
+    )
+    if (line) line.push(w)
+    else lines.push([w])
+  }
+  const segs = lines.flatMap(line => {
+    line.sort((a, b) => a.parts[0].x - b.parts[0].x)
+    const out: { l: number; r: number; hit: boolean }[] = []
+    for (const w of line) {
+      const p = w.parts[0]
+      const last = out[out.length - 1]
+      if (last && p.x - last.r <= 1.8 * size) {
+        last.r = Math.max(last.r, p.x + p.width)
+        last.hit ||= w === clicked
+      } else out.push({ l: p.x, r: p.x + p.width, hit: w === clicked })
+    }
+    return out
+  })
+  const hit = segs.find(s => s.hit) ?? { l: p0.x, r: p0.x + p0.width }
+  let [colL, colR] = [hit.l, hit.r]
+  for (const s of segs)
+    if (s.r >= colL && s.l <= colR)
+      [colL, colR] = [Math.min(colL, s.l), Math.max(colR, s.r)]
+
+  const text = joinHyphens(
+    sameSize.filter(w => {
+      const cx = w.parts[0].x + w.parts[0].width / 2
+      return cx >= colL - 1 && cx <= colR + 1
+    })
+  )
+  const anchor = text.findIndex(w => w.parts.includes(p0))
+  if (anchor < 0) return null
+
+  const tops = [
+    ...new Set(text.map(w => Math.round(w.parts[0].top * 2) / 2)),
+  ].sort((a, b) => a - b)
+  const gaps = tops
+    .slice(1)
+    .map((t, i) => t - tops[i])
+    .filter(g => g > 0.5 * size)
+  const { start, end } = sentenceBounds(
+    text,
+    anchor,
+    gaps.length ? Math.min(...gaps) : 1.2 * size,
+    size
+  )
+  const from = Math.max(0, Math.min(start, anchor - 15))
+  const to = Math.min(text.length - 1, Math.max(end, anchor + 15))
+  return {
+    words: text.slice(from, to + 1).map(w => w.key),
+    at: anchor - from,
+    start: start - from,
+    end: end - from,
+  }
+}
+
+type SourceWord = { key: string; from: number; to: number; line: number }
+
+// Smith-Waterman local alignment: skipping a PDF key is cheap (-0.5) so multi-word citations or
+// inline maths in the PDF don't break prose alignment.
+function localAlign(pdf: string[], src: SourceWord[], targetLine: number) {
+  const [n, m, cols] = [pdf.length, src.length, src.length + 1]
+  const score = new Float32Array((n + 1) * cols)
+  const trace = new Uint8Array((n + 1) * cols)
+  let [best, bi, bj] = [0, 0, 0]
+  for (let i = 1; i <= n; i++)
+    for (let j = 1; j <= m; j++) {
+      const d =
+        score[(i - 1) * cols + j - 1] +
+        (pdf[i - 1] === src[j - 1].key
+          ? 4 + (src[j - 1].line === targetLine ? 0.25 : 0)
+          : -3)
+      const up = score[(i - 1) * cols + j] - 0.5
+      const left = score[i * cols + j - 1] - 2
+      const v = Math.max(0, d, up, left)
+      const idx = i * cols + j
+      score[idx] = v
+      trace[idx] = v === 0 ? 0 : v === d ? 1 : v === up ? 2 : 3
+      if (v > best) [best, bi, bj] = [v, i, j]
+    }
+  const map = new Array<number>(n).fill(-1)
+  for (let i = bi, j = bj; i > 0 && j > 0; ) {
+    const t = trace[i * cols + j]
+    if (t === 0) break
+    if (t === 1) {
+      if (pdf[i - 1] === src[j - 1].key) map[i - 1] = j - 1
+      i--
+      j--
+    } else if (t === 2) i--
+    else j--
+  }
+  return { map, score: best }
+}
+
+const STRUCTURAL =
+  /^\\(begin|end|section|subsection|subsubsection|chapter|paragraph|caption)\b/
+
+/** Aligns a PDF click's word/sentence context onto LaTeX source around `targetLine`. */
+export function locateInSource(
+  doc: SourceDoc,
+  targetLine: number,
+  ctx: PdfSyncContext
+): { word: [number, number]; sentence: [number, number] } | null {
+  if (!ctx.words.length || targetLine < 1 || targetLine > doc.lines) return null
+  const isProse = (n: number) => {
+    const t = doc.line(n).text.trim()
+    return t.length > 0 && !STRUCTURAL.test(t)
+  }
+  const evalAt = (centre: number, radius: number, minHits: number) => {
+    let [lo, hi] = [centre, centre]
+    if (isProse(centre)) {
+      while (lo > Math.max(1, centre - radius) && isProse(lo - 1)) lo--
+      while (hi < Math.min(doc.lines, centre + radius) && isProse(hi + 1)) hi++
+    }
+    const src: SourceWord[] = []
+    for (let n = lo; n <= hi; n++) {
+      const { from, text } = doc.line(n)
+      for (const w of sourceWords(text))
+        src.push({ key: w.key, from: from + w.from, to: from + w.to, line: n })
+    }
+    if (!src.length) return null
+    const { map, score } = localAlign(ctx.words, src, centre)
+    return map.filter(j => j >= 0).length >= Math.min(minHits, ctx.words.length)
+      ? { src, map, score }
+      : null
+  }
+
+  const match =
+    evalAt(targetLine, 3, 2) ??
+    [targetLine - 1, targetLine + 1]
+      .filter(n => n >= 1 && n <= doc.lines)
+      .map(n => evalAt(n, 1, 3))
+      .filter((r): r is NonNullable<typeof r> => r != null)
+      .sort((a, b) => b.score - a.score)[0]
+  if (!match) return null
+
+  const { src, map } = match
+  let word: [number, number]
+  if (map[ctx.at] >= 0) {
+    word = [src[map[ctx.at]].from, src[map[ctx.at]].to]
+  } else {
+    const l = map.slice(0, ctx.at).findLastIndex(j => j >= 0)
+    const rRel = map.slice(ctx.at + 1).findIndex(j => j >= 0)
+    const r = rRel >= 0 ? ctx.at + 1 + rRel : -1
+    if (l >= 0 && r >= 0 && src[map[l]].to < src[map[r]].from) {
+      // Unmatched token (inline maths, citation, hard hyphen across lines): bracket the gap
+      const [a, b] = [src[map[l]].to, src[map[r]].from]
+      const first = doc.line(src[map[l]].line)
+      const lines = []
+      for (let n = src[map[l]].line; n <= src[map[r]].line; n++)
+        lines.push(doc.line(n).text)
+      const gap = lines.join('\n').slice(a - first.from, b - first.from)
+      const [lead, trail] = [
+        gap.length - gap.trimStart().length,
+        gap.length - gap.trimEnd().length,
+      ]
+      word =
+        a + lead < b - trail
+          ? [a + lead, b - trail]
+          : [src[map[l]].from, src[map[l]].to]
+    } else if (l >= 0 || r >= 0) {
+      const w = src[map[l >= 0 ? l : r]]
+      word = [w.from, w.to]
+    } else return null
+  }
+
+  const sent = map.slice(ctx.start, ctx.end + 1).filter(j => j >= 0)
+  const sFrom = sent.length ? src[sent[0]].from : word[0]
+  let sTo = sent.length ? src[sent[sent.length - 1]].to : word[1]
+  const endLine = doc.line(
+    sent.length ? src[sent[sent.length - 1]].line : targetLine
+  )
+  const stop = /^([}\])]*[.!?])/.exec(
+    endLine.text.slice(sTo - endLine.from, sTo - endLine.from + 3)
+  )
+  if (stop) sTo += stop[1].length
+  return { word, sentence: [Math.min(sFrom, word[0]), Math.max(sTo, word[1])] }
 }

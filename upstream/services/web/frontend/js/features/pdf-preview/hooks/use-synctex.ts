@@ -16,6 +16,7 @@ import useEventListener from '@/shared/hooks/use-event-listener'
 import { CursorPosition } from '@/features/ide-react/types/cursor-position'
 import { isValidTeXFile } from '@/main/is-valid-tex-file'
 import { PdfScrollPosition } from '@/shared/hooks/use-pdf-scroll-position'
+import type { PdfSyncContext } from '@/features/pdf-preview/util/sync-words'
 import {
   showFileErrorToast,
   showSynctexNoFileToast,
@@ -90,13 +91,19 @@ export default function useSynctex(): {
   }, [dirname, getCurrentDocumentId, pathInFolder, rootDocId])
 
   const goToCodeLine = useCallback(
-    (file?: string, line?: number, selectText?: string) => {
+    (
+      file?: string,
+      line?: number,
+      selectText?: string,
+      pdfContext?: PdfSyncContext
+    ) => {
       if (file) {
         const doc = findEntityByPath(file)?.entity
         if (doc) {
           openDocWithId(doc._id, {
             gotoLine: line,
             selectText,
+            pdfContext,
           })
           return
         }
@@ -192,10 +199,12 @@ export default function useSynctex(): {
     ({
       position = positionRef.current,
       selectText,
+      pdfContext,
       visualOffset = 0,
     }: {
       position?: PdfScrollPosition
       selectText?: string
+      pdfContext?: PdfSyncContext
       visualOffset?: number
     }) => {
       if (!position) {
@@ -238,7 +247,7 @@ export default function useSynctex(): {
       getJSON(`/project/${projectId}/sync/pdf?${params}`, { signal })
         .then(data => {
           const [{ file, line }] = data.code
-          goToCodeLine(file, line, selectText)
+          goToCodeLine(file, line, selectText, pdfContext)
         })
         .catch(error => {
           debugConsole.error(error)

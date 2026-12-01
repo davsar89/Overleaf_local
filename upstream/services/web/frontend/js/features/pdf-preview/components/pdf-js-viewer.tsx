@@ -3,7 +3,12 @@ import { debounce, throttle } from 'lodash'
 import PdfViewerControlsToolbar from './pdf-viewer-controls-toolbar'
 import { useProjectContext } from '../../../shared/context/project-context'
 import usePersistedState from '../../../shared/hooks/use-persisted-state'
-import { buildHighlightElement, refineHighlights } from '../util/highlights'
+import {
+  buildHighlightElement,
+  extractPdfContext,
+  refineHighlights,
+} from '../util/highlights'
+import type { PdfSyncContext } from '../util/sync-words'
 import PDFJSWrapper from '../util/pdf-js-wrapper'
 import withErrorBoundary from '../../../infrastructure/error-boundary'
 import PdfPreviewErrorBoundaryFallback from './pdf-preview-error-boundary-fallback'
@@ -27,10 +32,14 @@ type PdfJsViewerProps = {
 type ClickPosition = NonNullable<ReturnType<PDFJSWrapper['clickPosition']>>
 
 // useSynctex turns this event into a jump to the matching source line
-function syncToPosition(position: ClickPosition, selectText?: string) {
+function syncToPosition(
+  position: ClickPosition,
+  selectText?: string,
+  pdfContext?: PdfSyncContext
+) {
   window.dispatchEvent(
     new CustomEvent('synctex:sync-to-position', {
-      detail: { position, selectText },
+      detail: { position, selectText, pdfContext },
     })
   )
 }
@@ -323,7 +332,13 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
             )
 
             if (clickPosition) {
-              syncToPosition(clickPosition, window.getSelection()?.toString())
+              const selected = window.getSelection()?.toString()
+              void extractPdfContext(
+                pdfJsWrapper.viewer.pdfDocument,
+                clickPosition
+              ).then(pdfContext =>
+                syncToPosition(clickPosition, selected, pdfContext)
+              )
             }
           }
 
@@ -658,9 +673,15 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
               void copyTextToClipboard(contextMenu.copyText)
             }
           }}
-          onGoToCode={() =>
-            syncToPosition(contextMenu.position, contextMenu.selectText)
-          }
+          onGoToCode={() => {
+            const { position, selectText } = contextMenu
+            void extractPdfContext(
+              pdfJsWrapper?.viewer.pdfDocument,
+              position
+            ).then(pdfContext =>
+              syncToPosition(position, selectText, pdfContext)
+            )
+          }}
           onClose={closeContextMenu}
         />
       )}

@@ -888,6 +888,33 @@ async function checkSyncWord(){
   })()`)
   assert(marked.covered>0.9&&marked.width<1.2&&marked.sameLine&&marked.lines===3,JSON.stringify(marked))
   pass('Go to code location in PDF marks the cursor word and its sentence\'s 3 lines')
+
+  // Reverse direction (PDF -> Code): right-click the 2nd occurrence of "layer" on the one-line paragraph.
+  const secondLayer=await js(`(()=>{
+    const spans=[...document.querySelectorAll('.textLayer span')].filter(s=>s.textContent.includes('layer'))
+    const span=spans[1],n=span.firstChild,i=n.data.indexOf('layer'),r=document.createRange()
+    r.setStart(n,i+1);r.setEnd(n,i+2);const b=r.getBoundingClientRect()
+    return {x:b.left+b.width/2,y:b.top+b.height/2}
+  })()`)
+  mouse(secondLayer.x,secondLayer.y,{button:'right'})
+  const goToCode=await until('Go to code location menu item',`(()=>{const b=[...document.querySelectorAll('.context-menu button')].find(b=>b.textContent.includes('Go to code location'));if(!b)return null;const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`,5000)
+  mouse(goToCode.x,goToCode.y)
+  await until('editor highlights the clicked sentence',`!!document.querySelector('.ol-cm-sync-sentence')`,15000)
+  await shot('sync-code','.cm-editor')
+  const synced=await js(`(()=>{
+    const sel=document.getSelection(),sent=[...document.querySelectorAll('.ol-cm-sync-sentence')].map(e=>e.textContent).join('')
+    const word=[...document.querySelectorAll('.ol-cm-sync-word')].map(e=>e.textContent).join('')
+    const line=[...document.querySelectorAll('.cm-content .cm-line')].find(l=>l.textContent.includes('MARKERWORD'))
+    const r=sel?.rangeCount?sel.getRangeAt(0):null
+    const prefix=line&&r?(()=>{const p=document.createRange();p.selectNodeContents(line);p.setEnd(r.startContainer,r.startOffset);return p.toString()})():''
+    return {selected:sel?.toString(),word,sent,offset:prefix.length}
+  })()`)
+  assert.equal(synced.selected,'layer',JSON.stringify(synced))
+  assert.equal(synced.word,'layer',JSON.stringify(synced))
+  assert.equal(synced.offset,paragraph.lastIndexOf('layer'),JSON.stringify(synced))
+  assert.equal(synced.sent,'This upwelling brings nutrients from depth into the sunlit layer where plankton grow quickly.',JSON.stringify(synced))
+  await until('editor sync highlight fades away',`!document.querySelector('.ol-cm-sync-sentence')`,5000)
+  pass('right-click > Go to code location lands on the 2nd "layer" and flashes its sentence')
 }
 async function checkInlineExport(){
   const dir=fs.mkdtempSync(path.join(output,'inline-export-'))
