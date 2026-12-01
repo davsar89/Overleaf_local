@@ -10,13 +10,33 @@ try {
     try { await admin.command({ replSetGetStatus: 1 }) }
     catch (error) {
       if (error.code !== 94) throw error
-      await admin.command({ replSetInitiate: { _id: 'overleaf', members: [{ _id: 0, host: `${process.env.OVERLEAF_INTERNAL_HOST}:27017` }] } })
+      await admin.command({
+        replSetInitiate: {
+          _id: 'overleaf',
+          writeConcernMajorityJournalDefault: false,
+          members: [{ _id: 0, host: `${process.env.OVERLEAF_INTERNAL_HOST}:27017` }],
+        },
+      })
     }
+    let writable = false
     for (let i=0; i<600; i++) {
-      if ((await admin.command({ hello: 1 })).isWritablePrimary) process.exit(0)
+      if ((await admin.command({ hello: 1 })).isWritablePrimary) { writable = true; break }
       await new Promise(resolve => setTimeout(resolve, 50))
     }
-    throw new Error('MongoDB replica set did not elect a primary')
+    if (!writable) throw new Error('MongoDB replica set did not elect a primary')
+    // Avoid per-write journal fsyncs on a single-node local replica set; WiredTiger still batches
+    // journal writes (500 ms) and checkpoints cleanly on shutdown.
+    const cfg = (await admin.command({ replSetGetConfig: 1 })).config
+    if (cfg.writeConcernMajorityJournalDefault !== false) {
+      cfg.version += 1
+      cfg.writeConcernMajorityJournalDefault = false
+      await admin.command({ replSetReconfig: cfg })
+    }
+    const rwc = await admin.command({ getDefaultRWConcern: 1 })
+    if (rwc.defaultWriteConcern?.w !== 1 || rwc.defaultWriteConcern?.j !== false) {
+      await admin.command({ setDefaultRWConcern: 1, defaultWriteConcern: { w: 1, j: false } })
+    }
+    process.exit(0)
   } else if (process.argv[2] === 'stop') {
     try { await admin.command({ shutdown: 1 }) } catch(error) { if (!/closed|network|ECONNRESET/i.test(error.message)) throw error }
   } else {

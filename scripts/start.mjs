@@ -211,10 +211,22 @@ try {
   // Linux: MongoDB's Ubuntu 20.04 build links OpenSSL 1.1, which 22.04 and newer no longer
   // carry: the copy from 20.04 ships beside it, in its lib folder.
   const mongoLib=path.join(path.dirname(binary('mongo')),'../lib')
-  launch('mongo',binary('mongo'),['--bind_ip',host,'--port','27017','--dbpath',path.join(profile,'mongo'),'--replSet','overleaf'],win?{}:{env:{...env,LD_LIBRARY_PATH:[mongoLib,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')}})
-  // Redis fsyncs its log once a second, in the background: fsyncing each write froze the editor
-  // for seconds while the disk was busy (13 s measured); a power cut may lose the last 1-2 s.
-  launch('redis',binary('redis'),['--bind',host,'--port','6379','--dir',forward(path.join(profile,'redis')),'--appendonly','yes','--appendfsync','everysec'])
+  // Spare the disk on a personal machine: turn off 1 s diagnostic dumps (FTDC), refresh internal
+  // sessions hourly instead of every 5 min, checkpoint every 10 min instead of every minute, and
+  // batch journal commits at 500 ms. Clean shutdown still runs a full checkpoint.
+  launch('mongo',binary('mongo'),[
+    '--bind_ip',host,'--port','27017','--dbpath',path.join(profile,'mongo'),'--replSet','overleaf',
+    '--syncdelay','600','--journalCommitInterval','500',
+    '--setParameter','diagnosticDataCollectionEnabled=false',
+    '--setParameter','logicalSessionRefreshMillis=3600000'
+  ],win?{}:{env:{...env,LD_LIBRARY_PATH:[mongoLib,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')}})
+  // Redis logs to the AOF without periodic RDB forks or per-second fsyncs: the OS flushes in the
+  // background, SHUTDOWN fsyncs on quit, and project edits already reach the folder within ~1 s.
+  // Per-second fsyncs plus 5-minute RDB snapshots amplified SSD stalls into multi-minute freezes.
+  launch('redis',binary('redis'),[
+    '--bind',host,'--port','6379','--dir',forward(path.join(profile,'redis')),
+    '--save','','--appendonly','yes','--appendfsync','no','--no-appendfsync-on-rewrite','yes'
+  ])
   // The services start with the databases, as their clients wait for Mongo and Redis; web too,
   // unless the database must be migrated first.
   const web=()=>nodeService('web','services/web/app.mjs',{ENABLED_SERVICES:'web,api',WEB_PORT:String(runtime.webPort)})

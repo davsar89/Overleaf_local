@@ -393,9 +393,14 @@ PDF and image tools, scientific classes, graphics and common fonts.
   starts with them too, unless the list of migrations changed: then after the migrations.
   Overleaf's notifications service doesn't run, as its notices (invites, affiliations,
   groups) need other users.
-- Redis fsyncs its log once a second, in the background: a power cut or a system crash can
-  lose the last 1–2 s of edits it holds. Fsyncing each write froze the editor for seconds
-  while the disk was busy. The Node services run with a 4 MB young generation
+- Redis appends to its AOF without periodic RDB forks or per-second `fsync`s (`--save ""`,
+  `--appendfsync no`), letting the OS flush in the background while `SHUTDOWN` syncs on quit.
+  MongoDB disables 1 s FTDC diagnostic dumps, refreshes internal sessions hourly, checkpoints
+  every 10 minutes (`--syncdelay 600`), batches journal commits at 500 ms, and uses non-journaled
+  default write concern (`w: 1, j: false`, `writeConcernMajorityJournalDefault: false`) on the
+  single-node replica set so background writes don't force per-op `fsync`s; clean shutdown still
+  checkpoints to disk, and project edits reach the folder within ~1 s. A sudden power cut can lose
+  the last few seconds of database-only state. The Node services run with a 4 MB young generation
   (`--max-semi-space-size=4`), which takes their memory from 1.4 to 0.9 GB.
 - A compile copies only the images and other files whose bytes changed into its compile
   folder, so LaTeX doesn't convert unchanged figures again (epstopdf) after the project is
