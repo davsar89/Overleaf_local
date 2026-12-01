@@ -50,6 +50,36 @@ function wordAtPoint(x: number, y: number) {
   return wordAt(node.textContent ?? '', caret.offset)
 }
 
+// Text currently selected inside the PDF viewer (not in the code editor).
+function selectedPdfText(container: HTMLElement): string {
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+    return ''
+  }
+  const range = selection.getRangeAt(0)
+  if (!container.contains(range.commonAncestorContainer)) {
+    return ''
+  }
+  return selection.toString()
+}
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return
+  } catch {
+    // Fall back when the async Clipboard API is unavailable.
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.style.position = 'fixed'
+  textarea.style.opacity = '0'
+  document.body.appendChild(textarea)
+  textarea.select()
+  document.execCommand('copy')
+  textarea.remove()
+}
+
 function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
   const { projectId } = useProjectContext()
 
@@ -307,12 +337,13 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
     }
   }, [pdfJsWrapper])
 
-  // right-click menu: "Go to code location" for the clicked point
+  // right-click menu: "Copy" (when PDF text is selected) and "Go to code location"
   const [contextMenu, setContextMenu] = useState<{
     left: number
     top: number
     position: ClickPosition
     selectText?: string
+    copyText: string
   } | null>(null)
   const closeContextMenu = useCallback(() => setContextMenu(null), [])
 
@@ -342,6 +373,7 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
         top: event.clientY,
         position,
         selectText: wordAtPoint(event.clientX, event.clientY),
+        copyText: selectedPdfText(pdfJsWrapper.container),
       })
     },
     [pdfJsWrapper]
@@ -620,6 +652,12 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
           key={`${contextMenu.left},${contextMenu.top}`}
           left={contextMenu.left}
           top={contextMenu.top}
+          canCopy={contextMenu.copyText.length > 0}
+          onCopy={() => {
+            if (contextMenu.copyText) {
+              void copyTextToClipboard(contextMenu.copyText)
+            }
+          }}
           onGoToCode={() =>
             syncToPosition(contextMenu.position, contextMenu.selectText)
           }

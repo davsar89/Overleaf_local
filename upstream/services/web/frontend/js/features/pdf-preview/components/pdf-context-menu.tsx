@@ -7,16 +7,24 @@ import {
   OLDropdownItem,
   OLDropdownMenu,
 } from '@/shared/components/ol/ol-dropdown-menu'
+import DropdownListItem from '@/shared/components/dropdown/dropdown-list-item'
+import { formatShortcut } from '@/features/ide-react/context/command-registry-context'
+
+const copyShortcut = formatShortcut({ key: 'Mod-c' })
 
 // Right-click menu on the compiled PDF, modelled on the editor tabs' menu.
 export default function PdfContextMenu({
   left,
   top,
+  canCopy,
+  onCopy,
   onGoToCode,
   onClose,
 }: {
   left: number
   top: number
+  canCopy: boolean
+  onCopy: () => void
   onGoToCode: () => void
   onClose: () => void
 }) {
@@ -31,10 +39,13 @@ export default function PdfContextMenu({
 
   // A right-click elsewhere closes the menu; inside the PDF it then reopens
   // at the new spot. Listen on mousedown, since other menus cancel contextmenu.
+  // Inside the menu, keep clicks from clearing the PDF text selection.
   useEffect(() => {
     const handleMouseDown = (event: MouseEvent) => {
       const target = event.target as Element | null
-      if (event.button === 2 && !target?.closest('.context-menu')) {
+      if (target?.closest('.context-menu')) {
+        event.preventDefault()
+      } else if (event.button === 2) {
         onClose()
       }
     }
@@ -73,16 +84,33 @@ export default function PdfContextMenu({
           })}
           tabIndex={-1}
         >
-          <OLDropdownItem
-            as="button"
-            leadingIcon="arrow_left_alt"
-            onClick={() => {
-              onGoToCode()
-              onClose()
-            }}
-          >
-            {t('go_to_code_location')}
-          </OLDropdownItem>
+          <DropdownListItem>
+            <OLDropdownItem
+              as="button"
+              leadingIcon="content_copy"
+              trailingIcon={<span>{copyShortcut}</span>}
+              disabled={!canCopy}
+              onClick={() => {
+                onCopy()
+                onClose()
+                returnFocusRef.current?.focus({ preventScroll: true })
+              }}
+            >
+              {t('copy')}
+            </OLDropdownItem>
+          </DropdownListItem>
+          <DropdownListItem>
+            <OLDropdownItem
+              as="button"
+              leadingIcon="arrow_left_alt"
+              onClick={() => {
+                onGoToCode()
+                onClose()
+              }}
+            >
+              {t('go_to_code_location')}
+            </OLDropdownItem>
+          </DropdownListItem>
         </OLDropdownMenu>
       </OLDropdown>
     </div>,

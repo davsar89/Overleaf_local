@@ -35,7 +35,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath,pathToFileURL} from 'node:url'
-import {app,BrowserWindow,ipcMain} from 'electron'
+import {app,BrowserWindow,clipboard,ipcMain} from 'electron'
 import {convertDocument} from '../upstream/services/web/app/src/Features/JournalTemplates/JournalTemplateConverter.mjs'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 const base=process.env.OVERLEAF_CHECK_URL||'http://localhost:8784'
@@ -165,6 +165,10 @@ async function checkContextMenu(){
 
   point=await textPoint(pdfText,word)
   mouse(point.x,point.y,{button:'right'})
+  const isDisabled=`(b=>b.disabled||b.getAttribute('aria-disabled')==='true'||b.classList.contains('disabled'))`
+  const copyWhenEmpty=await until('disabled Copy item',`(()=>{const b=[...document.querySelectorAll('.context-menu button')].find(b=>b.textContent.includes('Copy'));return b?{disabled:${isDisabled}(b),text:b.textContent}:null})()`,5000)
+  assert.equal(copyWhenEmpty.disabled,true,'Copy is disabled when no PDF text is selected')
+  assert.match(copyWhenEmpty.text,/Ctrl|⌘/,`Copy shows its shortcut: ${copyWhenEmpty.text}`)
   const item=await until('menu item',`(()=>{const b=[...document.querySelectorAll('.context-menu button')].find(b=>b.textContent.includes('Go to code location'));if(!b)return null;const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`,5000)
   mouse(item.x,item.y)
   await until(`editor cursor on the "${word}" line`,cursorOn(word),15000)
@@ -172,6 +176,32 @@ async function checkContextMenu(){
   const jumped=await js(cursorLine)
   assert.equal(jumped.number,lineOf(word));assert.equal(jumped.selected,word,'the word under the pointer is selected, as a double-click does')
   pass(`right-click > Go to code location jumped to line ${jumped.number} and selected "${jumped.selected}"`)
+
+  // With text selected in the editor (not the PDF), PDF right-click Copy stays disabled.
+  point=await textPoint(pdfText,word)
+  mouse(point.x,point.y,{button:'right'})
+  const copyWithEditorSelection=await until('Copy with editor selection',`(()=>{const b=[...document.querySelectorAll('.context-menu button')].find(b=>b.textContent.includes('Copy'));return b?{disabled:${isDisabled}(b)}:null})()`,5000)
+  assert.equal(copyWithEditorSelection.disabled,true,'Copy ignores a selection outside the PDF')
+  key('Escape');await sleep(300)
+
+  // Drag-select text in the PDF, right-click it, and choose Copy.
+  const spanBox=await js(`(()=>{const n=[...document.querySelectorAll(${JSON.stringify(pdfText)})].flatMap(el=>[...el.childNodes]).find(n=>n.nodeType===3&&n.data.includes(${JSON.stringify(word)}));const i=n.data.indexOf(${JSON.stringify(word)}),r=document.createRange();r.setStart(n,i);r.setEnd(n,i+${word.length});const b=r.getBoundingClientRect();return {x1:b.left-1,x2:b.right+1,y:b.top+b.height/2}})()`)
+  win.webContents.sendInputEvent({type:'mouseMove',x:Math.round(spanBox.x1),y:Math.round(spanBox.y)})
+  win.webContents.sendInputEvent({type:'mouseDown',x:Math.round(spanBox.x1),y:Math.round(spanBox.y),button:'left',clickCount:1})
+  win.webContents.sendInputEvent({type:'mouseMove',x:Math.round(spanBox.x2),y:Math.round(spanBox.y),modifiers:['leftButtonDown']})
+  win.webContents.sendInputEvent({type:'mouseUp',x:Math.round(spanBox.x2),y:Math.round(spanBox.y),button:'left',clickCount:1})
+  const selectedInPdf=await until('PDF text selection',`window.getSelection()?.toString().includes(${JSON.stringify(word)})&&window.getSelection().toString()`,5000)
+  clipboard.writeText('before-pdf-copy')
+  mouse((spanBox.x1+spanBox.x2)/2,spanBox.y,{button:'right'})
+  const copyBtn=await until('enabled Copy item',`(()=>{const b=[...document.querySelectorAll('.context-menu button')].find(b=>b.textContent.includes('Copy'));if(!b||${isDisabled}(b))return null;const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`,5000)
+  await shot('pdf-context-menu','.context-menu .dropdown-menu')
+  mouse(copyBtn.x,copyBtn.y)
+  await until('menu closed after Copy',`!document.querySelector('.context-menu')`,5000)
+  const copiedAt=Date.now()
+  let copied=await clipboard.readText()
+  while(copied!==selectedInPdf&&Date.now()-copiedAt<5000){await sleep(100);copied=await clipboard.readText()}
+  assert.equal(copied,selectedInPdf,'right-click > Copy puts the selected PDF text on the clipboard')
+  pass(`right-click > Copy copied "${selectedInPdf}" from the PDF`)
 
   // The double-click path shares the dispatch helper; it must still work.
   point=await textPoint(pdfText,'First')
@@ -901,6 +931,14 @@ app.whenReady().then(async()=>{
     await win.loadURL(base+'/project');console.log('… opened the project list')
     // --only=<step>: that step alone
     const only=process.argv.find(arg=>arg.startsWith('--only='))?.slice(7)
+    if(only==='context-menu'){
+      const projectId=await upload('Editor UI check',prepareProject(),['main.tex','pages.pdf'])
+      await win.loadURL(`${base}/project/${projectId}`)
+      const compiled=await js(`new Promise(resolve=>{const t=Date.now();const poll=()=>{if(document.querySelector('.pdfjs-viewer-inner .textLayer'))resolve(true);else if(Date.now()-t>20000)resolve(false);else setTimeout(poll,250)};poll()})`)
+      if(!compiled)await js(`[...document.querySelectorAll('button')].find(b=>/^Recompile/.test(b.textContent.trim()))?.click()`)
+      await checkContextMenu()
+      console.log('All context-menu UI checks passed');app.exit(0);return
+    }
     if(only){
       await {authors:checkAuthors,git:checkGit,'inline-export':checkInlineExport,'main-doc':checkMainDocument,'sync-word':checkSyncWord}[only]()
       console.log(`All ${only} UI checks passed`);app.exit(0);return

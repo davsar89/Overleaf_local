@@ -140,6 +140,8 @@ together, and what each check covers.
   With text selected, it formats only those lines.
 - **Clear cached files** (logs pane) empties the compile folder, then compiles again
   (upstream only emptied it, which left the old error showing).
+- Right-clicking the compiled PDF opens **Copy** (enabled when PDF text is selected) and
+  **Go to code location** (Shift+right-click keeps the browser's own menu).
 - **Go to code location in PDF** (the arrow, or right-click > Jump to location in PDF)
   marks the cursor's word in orange over its sentence in yellow (`util/sync-words.ts`).
   SyncTeX ignores the column and gives every typeset line of the source line, so a
@@ -528,7 +530,7 @@ no `.tex`, is refused.
 (on Ubuntu, under `xvfb-run -a -s "-screen 0 1700x1200x24"` to keep it off screen; the window
 is 1600 px wide, and xvfb-run's default 1280 px screen squeezes it):
 
-- right-click **Go to code location** in the PDF (and Shift, Escape, scroll,
+- right-click **Copy** and **Go to code location** in the PDF (and Shift, Escape, scroll,
   double-click);
 - latexindent from the right-click menu, the **Format** menu and Shift+Alt+F on a
   selection, with one-step undo;

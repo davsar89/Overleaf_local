@@ -1,5 +1,56 @@
 # Validation record
 
+## Unreleased (after 0.2.11): PDF right-click Copy and README screenshot (2026-12-01)
+
+- **PDF right-click Copy** (`pdf-context-menu.tsx`, `pdf-js-viewer.tsx`):
+  - Added **Copy** (`content_copy` icon, platform shortcut `Ctrl C` / `⌘C`) above
+    **Go to code location** in the compiled PDF's context menu.
+  - Captures `window.getSelection()` only when the selection's range stays inside
+    `.pdfjs-viewer-inner`, so an unrelated selection in the code editor leaves **Copy** disabled.
+  - Prevents `mousedown` inside `.context-menu` from clearing the PDF highlight before `onClick`
+    runs, copies via `navigator.clipboard.writeText` (with a `textarea` + `execCommand('copy')`
+    fallback), closes the menu, and restores focus to the PDF viewer with `preventScroll`.
+- **README screenshot** (`docs/screenshot.png`): captured from an isolated profile running the
+  built-in **Local images example** project (no private article data).
+- **Checks:**
+  - ESLint on `pdf-context-menu.tsx` and `pdf-js-viewer.tsx`: 0 errors, 0 warnings.
+  - `tsc --noEmit` in `upstream/services/web`: 0 errors in edited files (14 upstream baseline).
+  - `npm run build:frontend`: webpack production build and 62 precompiled pug views succeeded.
+  - `npm test`: 145 tests, 144 passed, 1 skipped (Windows-only installer check).
+  - `xvfb-run -a -s "-screen 0 1700x1200x24" electron scripts/check-editor-ui.mjs --only=context-menu`
+    on an isolated server (`127.0.0.6:18786`): all checks passed (Shift+right-click, Escape,
+    scroll, **Copy** disabled with no PDF selection, **Go to code location**, **Copy** disabled
+    when text is selected in the editor only, drag-select + right-click > **Copy** writing exact
+    selected text to the real clipboard, double-click jump) and visually verified
+    `ui-pdf-context-menu.png`.
+
+## 0.2.11: cut idle MongoDB and Redis fsync traffic (2026-12-01)
+
+- **Disk write reduction** (`scripts/start.mjs`, `scripts/database.mjs`):
+  - Redis runs with `--save "" --appendonly yes --appendfsync no --no-appendfsync-on-rewrite yes`,
+    stopping 5-minute RDB forks and per-second AOF `fsync`s while `SHUTDOWN` still fsyncs cleanly
+    on exit (measured ~8 ms).
+  - MongoDB keeps its single-node replica set (`--replSet overleaf`, required by
+    `history-v1/storage/lib/chunk_store/mongo.js`'s `session.withTransaction`) with
+    `--syncdelay 600 --journalCommitInterval 500 --setParameter diagnosticDataCollectionEnabled=false
+    --setParameter logicalSessionRefreshMillis=3600000`, plus `writeConcernMajorityJournalDefault: false`
+    (applied on init and idempotently on existing profiles) and `defaultWriteConcern: { w: 1, j: false }`.
+- **Checks**, from commit e0f9dea:
+  - `npm test`: 145 tests, 144 passed, 1 skipped (Windows-only installer check).
+  - Live isolated run (`127.0.0.4`): created example project, flushed history, compiled PDF,
+    verified MongoDB/Redis runtime settings and near-zero idle writes, clean `stop.mjs`
+    (1.59 s total; Redis AOF sync 8 ms, MongoDB shutdown 114 ms), and persistence across restart.
+  - `scripts/check-deb.sh` across Ubuntu **20.04**, **22.04** (including real `0.2.9 → 0.2.11`
+    upgrade via `OVERLEAF_BASELINE_DEB`), **24.04**, and **26.04** (using regional mirrors while
+    `archive.ubuntu.com` was throttled): passed on all four. On each: 23 HTTP checks,
+    main-document check, 14 folder checks, 12 Git checks, 17 TeX checks (68 ok, 0 failed in all),
+    same-version/update/running/downgrade guards, and Xvfb window screenshot
+    (`dist/deb-window-ubuntu-{20,22,24,26}-04.png`, all visually checked).
+  - Installed `local-overleaf-desktop 0.2.11` over `0.2.9` on this Ubuntu 22.04 workstation.
+- **Installer:**
+  - `local-overleaf-desktop_0.2.11_amd64.deb`: 1,539,012,910 bytes, SHA-256
+    `479ca225115608e7bc012fc00ae4f66bed4dd08b075642c68c49906ecd97aeba`.
+
 ## 0.2.10: Ubuntu 20.04 and newer; Git sync with older Git; setup sees one app process left running (2026-12-01)
 
 - **Ubuntu 20.04.** The `.deb` builds in an Ubuntu 20.04 container (g++-10: Node 24's headers

@@ -7,6 +7,8 @@ agent) both edit. It adds Git sync and tools for AGU and EGU/Copernicus journals
 
 This is an independent adaptation, not an official Overleaf release.
 
+![Local Overleaf Desktop editor with live PDF preview](docs/screenshot.png)
+
 - [Install](#install)
 - [What it adds to Overleaf](#what-it-adds-to-overleaf)
 - [Where your data is](#where-your-data-is)
@@ -85,7 +87,7 @@ Then open **Local Overleaf Desktop** from the applications menu, or run
 - Previews of PNG, JPEG, GIF, PDF and EPS files, with zoom.
 - **Format document (latexindent)**: right-click, the **Format** menu, or Shift+Alt+F.
 - **Go to code location in PDF** marks the word at the cursor and its sentence, not the
-  whole paragraph.
+  whole paragraph; right-clicking the PDF offers **Copy** and **Go to code location**.
 - **Insert figure** renames images whose names would break `\includegraphics`.
 
 **Git**
