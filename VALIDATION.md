@@ -1,6 +1,6 @@
 # Validation record
 
-## Unreleased (after 0.2.11): PDF right-click Copy and README screenshot (2026-12-01)
+## 0.2.12: PDF right-click Copy, word- and sentence-accurate PDF-to-code jump, and README screenshot (2026-12-01)
 
 - **PDF right-click Copy** (`pdf-context-menu.tsx`, `pdf-js-viewer.tsx`):
   - Added **Copy** (`content_copy` icon, platform shortcut `Ctrl C` / `⌘C`) above
@@ -10,19 +10,35 @@
   - Prevents `mousedown` inside `.context-menu` from clearing the PDF highlight before `onClick`
     runs, copies via `navigator.clipboard.writeText` (with a `textarea` + `execCommand('copy')`
     fallback), closes the menu, and restores focus to the PDF viewer with `preventScroll`.
+- **Word- and sentence-accurate PDF → code jump** (`sync-words.ts`, `highlights.ts`,
+  `pdf-js-viewer.tsx`, `use-synctex.ts`, `cursor-position.ts`):
+  - Right-click **Go to code location** and double-click extract the clicked word's sentence and
+    surrounding column prose (`pdfClickContext`, sharing `pageWords`, `joinHyphens`, and
+    `sentenceBounds` with Code → PDF) and align it locally (Smith–Waterman) onto `sourceWords`
+    around SyncTeX's line (`locateInSource`), with ±1 line off-by-one recovery and gap bracketing
+    for inline math, citations, and hard-hyphenated line breaks.
+  - Selects the matched word in CodeMirror and flashes a transient yellow sentence / orange word
+    highlight (`ol-cm-sync-sentence`, `ol-cm-sync-word`, 1.1 s hold + 1 s fade, cleared on edit).
 - **README screenshot** (`docs/screenshot.png`): captured from an isolated profile running the
   built-in **Local images example** project (no private article data).
-- **Checks:**
-  - ESLint on `pdf-context-menu.tsx` and `pdf-js-viewer.tsx`: 0 errors, 0 warnings.
+- **Checks**, from commit `dc906bb`:
+  - Prettier (`--no-semi --single-quote --arrow-parens avoid --trailing-comma es5`) and ESLint
+    (`--max-warnings 0`): 0 errors, 0 warnings in all new code.
   - `tsc --noEmit` in `upstream/services/web`: 0 errors in edited files (14 upstream baseline).
   - `npm run build:frontend`: webpack production build and 62 precompiled pug views succeeded.
-  - `npm test`: 145 tests, 144 passed, 1 skipped (Windows-only installer check).
-  - `xvfb-run -a -s "-screen 0 1700x1200x24" electron scripts/check-editor-ui.mjs --only=context-menu`
-    on an isolated server (`127.0.0.6:18786`): all checks passed (Shift+right-click, Escape,
-    scroll, **Copy** disabled with no PDF selection, **Go to code location**, **Copy** disabled
-    when text is selected in the editor only, drag-select + right-click > **Copy** writing exact
-    selected text to the real clipboard, double-click jump) and visually verified
-    `ui-pdf-context-menu.png`.
+  - `npm test`: 149 tests, 148 passed, 1 skipped (Windows-only installer check), including 4 new
+    reverse-sync tests in `test/sync-words.test.mjs` covering repeated words, soft/hard hyphens,
+    accents/macros, citations, inline math, wrapped paragraphs, off-by-one lines, and two-column
+    filtering.
+  - `xvfb-run -a -s "-screen 0 1700x1200x24" electron scripts/check-editor-ui.mjs --only=sync-word`
+    and `--only=context-menu` on an isolated server (`127.0.0.6:18786`): all checks passed
+    (Code → PDF word/sentence highlight, right-click **Go to code location** landing on the 2nd
+    `"layer"` on a one-line `lineno` paragraph and flashing its sentence, Shift+right-click,
+    Escape, scroll, **Copy** disabled/enabled states, clipboard copy, double-click jump) and
+    visually verified `ui-sync-code.png` and `ui-pdf-context-menu.png`.
+- **Installer:**
+  - `local-overleaf-desktop_0.2.12_amd64.deb`: 1,539,713,314 bytes, SHA-256
+    `bcce02ff19881038e6d07cbfe3b068fcf75af3f53d632599059479388bd06d86`.
 
 ## 0.2.11: cut idle MongoDB and Redis fsync traffic (2026-12-01)
 
