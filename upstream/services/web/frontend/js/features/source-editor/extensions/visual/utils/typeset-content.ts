@@ -97,6 +97,55 @@ export function typesetNodeIntoElement(
         from = childNode.from
       }
 
+      // Keep math intact for MathJax (avoid turning \\ inside math into <br>)
+      if (
+        childNode.type.is('DollarMath') ||
+        childNode.type.is('InlineMath') ||
+        childNode.type.is('DisplayMath') ||
+        childNode.type.is('BracketMath') ||
+        childNode.type.is('ParenMath')
+      ) {
+        ancestor().append(
+          document.createTextNode(getText(childNode.from, childNode.to))
+        )
+        from = childNode.to
+        return false
+      }
+
+      // Render nested \begin{tabular}{...}...\end{tabular} inside table cells cleanly
+      if (childNode.type.is('TabularEnvironment')) {
+        const inner = childNode.getChild('Content')?.getChild('TabularContent')
+        if (inner) {
+          const span = document.createElement('span')
+          typesetNodeIntoElement(inner, span, getText)
+          while (span.lastChild) {
+            const last = span.lastChild
+            if (
+              last.nodeName === 'BR' ||
+              (last.nodeType === Node.TEXT_NODE && !last.textContent?.trim())
+            ) {
+              last.remove()
+            } else {
+              break
+            }
+          }
+          ancestor().append(span)
+          from = childNode.to
+          return false
+        }
+      }
+
+      if (childNode.type.is('HorizontalLine')) {
+        from = childNode.to
+        return false
+      }
+
+      if (childNode.type.is('Ampersand')) {
+        ancestor().append(document.createTextNode(' '))
+        from = childNode.to
+        return false
+      }
+
       // commands defined in the grammar
       const markup = textFormattingMarkupMap.get(childNode.type.name)
       if (markup) {
@@ -107,6 +156,21 @@ export function typesetNodeIntoElement(
       // commands not defined in the grammar
       const commandName = unknownCommandName(childNode, getText)
       if (commandName) {
+        if (commandName === '\\tabularnewline') {
+          ancestor().append(document.createElement('br'))
+          from = childNode.to
+          return false
+        }
+
+        if (commandName === '\\makecell') {
+          const arg = childNode.getChild('TextArgument')?.getChild('LongArg')
+          if (arg) {
+            typesetNodeIntoElement(arg, ancestor(), getText)
+            from = childNode.to
+            return false
+          }
+        }
+
         const markup = markupMap.get(commandName)
         if (markup) {
           addMarkup(markup, childNode)
@@ -127,7 +191,9 @@ export function typesetNodeIntoElement(
         }
       } else if (childNode.type.is('LineBreak')) {
         ancestor().append(document.createElement('br'))
-        from = childNode.to
+        from = childNode.parent?.parent?.type.is('Command')
+          ? childNode.parent.parent.to
+          : childNode.to
       }
     },
     function leave(childNodeRef) {
@@ -172,7 +238,8 @@ const unknownCommandName = (
   getText: (from: number, to: number) => string
 ): string | undefined => {
   if (node.type.is('UnknownCommand')) {
-    const commandNameNode = node.getChild('$CtrlSeq')
+    const commandNameNode =
+      node.getChild('CtrlSeq') ?? node.getChild('$CtrlSeq')
     if (commandNameNode) {
       return getText(commandNameNode.from, commandNameNode.to).trim()
     }

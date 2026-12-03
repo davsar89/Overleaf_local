@@ -129,15 +129,19 @@ export const Cell: FC<{
   }, [editing, cellData.content.length])
 
   const filterInput = useCallback((input: string) => {
-    // TODO: Are there situations where we don't want to filter the input?
-    return input
+    // Preserve \\ inside nested tabular / makecell cells
+    const keepLineBreaks = /\\(?:begin\{tabular|makecell\b)/.test(input)
+    let filtered = input
       .replaceAll(/(^&|[^\\]&)/g, match =>
         match.length === 1 ? '\\&' : `${match[0]}\\&`
       )
       .replaceAll(/(^%|[^\\]%)/g, match =>
         match.length === 1 ? '\\%' : `${match[0]}\\%`
       )
-      .replaceAll('\\\\', '')
+    if (!keepLineBreaks) {
+      filtered = filtered.replaceAll('\\\\', '')
+    }
+    return filtered
   }, [])
 
   const isFocused =

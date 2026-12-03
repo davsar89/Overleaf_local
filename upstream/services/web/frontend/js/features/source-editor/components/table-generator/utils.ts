@@ -10,7 +10,27 @@ import {
   WidthSelection,
 } from './toolbar/column-width-modal/column-width'
 
-const COMMIT_CHARACTERS = ['c', 'l', 'r', 'p', 'm', 'b', '>']
+const COMMIT_CHARACTERS = ['c', 'l', 'r', 'p', 'm', 'b', 'X', 'S', 'D', '>']
+
+function expandColumnRepeats(spec: string): string {
+  let out = ''
+  for (let i = 0; i < spec.length; i++) {
+    if (spec.charAt(i) === '*') {
+      const countEnd = parseArgument(spec, i + 1)
+      const count = parseInt(spec.slice(i + 2, countEnd).trim(), 10)
+      const bodyEnd = parseArgument(spec, countEnd + 1)
+      const body = spec.slice(countEnd + 2, bodyEnd)
+      if (!Number.isFinite(count) || count < 0 || count > 100) {
+        throw new Error('Invalid column repeat count')
+      }
+      out += expandColumnRepeats(body).repeat(count)
+      i = bodyEnd
+    } else {
+      out += spec.charAt(i)
+    }
+  }
+  return out
+}
 
 export type CellPosition = { from: number; to: number }
 export type RowPosition = {
@@ -40,6 +60,7 @@ function parseArgument(spec: string, startIndex: number): number {
 export function parseColumnSpecifications(
   specification: string
 ): ColumnDefinition[] {
+  specification = expandColumnRepeats(specification)
   const columns: ColumnDefinition[] = []
   let currentAlignment: ColumnDefinition['alignment'] | undefined
   let currentBorderLeft = 0
@@ -101,6 +122,32 @@ export function parseColumnSpecifications(
         currentAlignment = 'right'
         currentContent += 'r'
         break
+      case 'X':
+        currentAlignment = 'left'
+        currentContent += 'X'
+        break
+      case 'S': {
+        currentAlignment = 'right'
+        currentContent += 'S'
+        if (specification.charAt(i + 1) === '[') {
+          const endBracket = specification.indexOf(']', i + 2)
+          if (endBracket >= 0) {
+            currentContent += specification.slice(i + 1, endBracket + 1)
+            i = endBracket
+          }
+        }
+        break
+      }
+      case 'D': {
+        currentAlignment = 'right'
+        let pos = i + 1
+        for (let a = 0; a < 3; a++) {
+          pos = parseArgument(specification, pos) + 1
+        }
+        currentContent += specification.slice(i, pos)
+        i = pos - 1
+        break
+      }
       case 'p':
       case 'm':
       case 'b': {
@@ -175,6 +222,13 @@ export function parseColumnSpecifications(
         currentCustomCellDefinition = argument
         break
       }
+      case '<': {
+        const argumentEnd = parseArgument(specification, i + 1)
+        const argument = specification.slice(i, argumentEnd + 1)
+        i = argumentEnd
+        currentCellSpacingRight += argument
+        break
+      }
       case ' ':
       case '\n':
       case '\t':
@@ -186,13 +240,21 @@ export function parseColumnSpecifications(
   return columns
 }
 
-const isRowSeparator = (node: SyntaxNode) =>
+const isRowSeparator = (node: SyntaxNode, state: EditorState) =>
   node.type.is('Command') &&
-  Boolean(node.getChild('KnownCtrlSym')?.getChild('LineBreak'))
+  (Boolean(node.getChild('KnownCtrlSym')?.getChild('LineBreak')) ||
+    /^\\tabularnewline(?![A-Za-z])/.test(state.sliceDoc(node.from, node.to)))
 
-const isHLine = (node: SyntaxNode) =>
+const isHLine = (node: SyntaxNode, state: EditorState) =>
   node.type.is('Command') &&
-  Boolean(node.getChild('KnownCommand')?.getChild('HorizontalLine'))
+  (Boolean(node.getChild('KnownCommand')?.getChild('HorizontalLine')) ||
+    /^\\(?:tophline|middlehline|bottomhline|cline|cmidrule)(?![A-Za-z])/.test(
+      state.sliceDoc(node.from, node.to)
+    ))
+
+const isRowSpacingRule = (node: SyntaxNode, state: EditorState) =>
+  node.type.is('Command') &&
+  /^\\addlinespace(?![A-Za-z])/.test(state.sliceDoc(node.from, node.to))
 
 const isMultiColumn = (node: SyntaxNode) =>
   node.type.is('Command') &&
@@ -269,7 +331,7 @@ function parseTabularBody(
     currentChild;
     currentChild = currentChild.nextSibling
   ) {
-    if (isRowSeparator(currentChild)) {
+    if (isRowSeparator(currentChild, state)) {
       const lastRow = getLastRow()
       body.rows.push({
         cells: [],
@@ -386,7 +448,13 @@ function parseTabularBody(
         }
       }
       // Try to preserve whitespace by skipping past it when locating cells
-    } else if (isHLine(currentChild)) {
+    } else if (isRowSpacingRule(currentChild, state)) {
+      const lastCell = getLastCell()
+      if (lastCell && lastCell.content.trim() === '') {
+        lastCell.position.from = currentChild.to
+        lastCell.position.to = currentChild.to
+      }
+    } else if (isHLine(currentChild, state)) {
       const lastCell = getLastCell()
       if (lastCell?.content.trim()) {
         throw new Error('\\hline must be at the start of a row')
@@ -450,10 +518,8 @@ export function generateTable(
   node: SyntaxNode,
   state: EditorState
 ): ParsedTableData {
-  const specification = node
-    .getChild('BeginEnv')
-    ?.getChild('TextArgument')
-    ?.getChild('LongArg')
+  const textArgs = node.getChild('BeginEnv')?.getChildren('TextArgument') ?? []
+  const specification = textArgs[textArgs.length - 1]?.getChild('LongArg')
 
   if (!specification) {
     throw new Error('Missing column specification')
