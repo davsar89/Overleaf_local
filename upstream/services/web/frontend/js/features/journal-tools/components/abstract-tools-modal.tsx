@@ -25,10 +25,13 @@ import { Folder } from '../../../../../types/folder'
 import {
   CitationEntry,
   PlainTextMode,
+  countAbstractStats,
   extractAbstractLatex,
   latexAbstractToPlainText,
   parseCitationMap,
 } from '../utils/abstract-tools'
+
+type AbstractViewMode = PlainTextMode | 'latex'
 
 type LoadedAbstract = {
   path: string
@@ -65,7 +68,7 @@ function AbstractToolsContent({ handleHide }: { handleHide: () => void }) {
 
   const [loaded, setLoaded] = useState<LoadedAbstract | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [mode, setMode] = useState<PlainTextMode>('ascii')
+  const [mode, setMode] = useState<AbstractViewMode>('ascii')
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -118,10 +121,23 @@ function AbstractToolsContent({ handleHide }: { handleHide: () => void }) {
 
   const result = useMemo(() => {
     if (!loaded?.rawLatex) return null
-    return latexAbstractToPlainText(loaded.rawLatex, {
-      mode,
+    const plain = latexAbstractToPlainText(loaded.rawLatex, {
+      mode: mode === 'unicode' ? 'unicode' : 'ascii',
       citations: loaded.citations,
     })
+    if (mode === 'latex') {
+      const latexStats = countAbstractStats(loaded.rawLatex)
+      return {
+        plainText: loaded.rawLatex,
+        stats: {
+          words: plain.stats.words,
+          charactersWithSpaces: latexStats.charactersWithSpaces,
+          charactersWithoutSpaces: latexStats.charactersWithoutSpaces,
+        },
+        warnings: [] as string[],
+      }
+    }
+    return plain
   }, [loaded, mode])
 
   const handleCopy = async () => {
@@ -209,6 +225,13 @@ function AbstractToolsContent({ handleHide }: { handleHide: () => void }) {
                 >
                   {t('abstract_mode_unicode')}
                 </OLButton>
+                <OLButton
+                  size="sm"
+                  variant={mode === 'latex' ? 'primary' : 'secondary'}
+                  onClick={() => setMode('latex')}
+                >
+                  {t('abstract_mode_latex')}
+                </OLButton>
               </OLButtonGroup>
             </div>
             {result.warnings.length > 0 && (
@@ -232,7 +255,10 @@ function AbstractToolsContent({ handleHide }: { handleHide: () => void }) {
               readOnly
               value={result.plainText}
               onFocus={event => event.currentTarget.select()}
-              style={{ fontFamily: 'inherit', lineHeight: 1.5 }}
+              style={{
+                fontFamily: mode === 'latex' ? 'monospace' : 'inherit',
+                lineHeight: 1.5,
+              }}
             />
             <p className="text-muted small mt-2 mb-0">
               {t('abstract_readonly_note', { file: loaded.path })}
