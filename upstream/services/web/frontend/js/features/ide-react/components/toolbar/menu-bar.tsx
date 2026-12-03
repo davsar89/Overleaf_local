@@ -21,7 +21,15 @@ import useIsNetworkStalled from '@/features/ide-react/hooks/use-is-network-stall
 import WordCountModal from '@/features/word-count-modal/components/word-count-modal'
 import JournalTemplateModal from '@/features/journal-tools/components/journal-template-modal'
 import PublicationUnitsModal from '@/features/journal-tools/components/publication-units-modal'
+import AbstractToolsModal from '@/features/journal-tools/components/abstract-tools-modal'
 import AuthorsModal from '@/features/journal-tools/components/authors-modal'
+import {
+  DEFAULT_FONT_SIZE,
+  MAX_FONT_SIZE,
+  MIN_FONT_SIZE,
+  decreaseFontSize,
+  increaseFontSize,
+} from '@/features/ide-settings/utils/font-size-steps'
 import { authorGuard } from '@/features/journal-tools/author-guard'
 import useLineNumbers from '@/features/journal-tools/use-line-numbers'
 import { useProjectContext } from '@/shared/context/project-context'
@@ -60,6 +68,7 @@ export const ToolbarMenuBar = () => {
     useState(false)
   const [showPublicationUnitsModal, setShowPublicationUnitsModal] =
     useState(false)
+  const [showAbstractToolsModal, setShowAbstractToolsModal] = useState(false)
   const [showAuthorsModal, setShowAuthorsModal] = useState(false)
   // an edit in the main document's author block opens the dialog (author-guard.ts)
   const rootDocId = useProjectContext().project?.rootDocId ?? null
@@ -159,6 +168,14 @@ export const ToolbarMenuBar = () => {
           setShowPublicationUnitsModal(true)
         },
         id: 'publication_units',
+      },
+      {
+        type: 'command',
+        label: t('abstract_tools_menu'),
+        handler: () => {
+          setShowAbstractToolsModal(true)
+        },
+        id: 'abstract_tools',
       },
       {
         type: 'command',
@@ -318,6 +335,7 @@ export const ToolbarMenuBar = () => {
           'journal_template',
           'authors_affiliations',
           'publication_units',
+          'abstract_tools',
           'export_inline_bibliography',
         ],
       },
@@ -362,7 +380,21 @@ export const ToolbarMenuBar = () => {
     setBreadcrumbs,
     editorTabs,
     setEditorTabs,
+    fontSize,
+    setFontSize,
   } = useProjectSettingsContext()
+
+  const handleIncreaseFontSize = useCallback(() => {
+    setFontSize(increaseFontSize(fontSize))
+  }, [fontSize, setFontSize])
+
+  const handleDecreaseFontSize = useCallback(() => {
+    setFontSize(decreaseFontSize(fontSize))
+  }, [fontSize, setFontSize])
+
+  const handleResetFontSize = useCallback(() => {
+    setFontSize(DEFAULT_FONT_SIZE)
+  }, [setFontSize])
 
   const toggleMathPreview = useCallback(() => {
     setMathPreview(!mathPreview)
@@ -430,6 +462,28 @@ export const ToolbarMenuBar = () => {
             }
             onClick={toggleMathPreview}
           />
+          <OLDropdownDivider />
+          <MenuBarOption
+            eventKey="increase_font_size"
+            title={t('increase_font_size')}
+            leadingIcon="text_increase"
+            disabled={fontSize >= MAX_FONT_SIZE}
+            onClick={handleIncreaseFontSize}
+          />
+          <MenuBarOption
+            eventKey="decrease_font_size"
+            title={t('decrease_font_size')}
+            leadingIcon="text_decrease"
+            disabled={fontSize <= MIN_FONT_SIZE}
+            onClick={handleDecreaseFontSize}
+          />
+          <MenuBarOption
+            eventKey="reset_font_size"
+            title={t('reset_font_size', { size: DEFAULT_FONT_SIZE })}
+            leadingIcon={<OLDropdownItem.EmptyLeadingIcon />}
+            disabled={fontSize === DEFAULT_FONT_SIZE}
+            onClick={handleResetFontSize}
+          />
           <CommandSection
             section={commandPaletteMenuSectionStructure}
             includeDivider
@@ -491,6 +545,10 @@ export const ToolbarMenuBar = () => {
       <PublicationUnitsModal
         show={showPublicationUnitsModal}
         handleHide={() => setShowPublicationUnitsModal(false)}
+      />
+      <AbstractToolsModal
+        show={showAbstractToolsModal}
+        handleHide={() => setShowAbstractToolsModal(false)}
       />
       <AuthorsModal
         show={showAuthorsModal}

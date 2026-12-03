@@ -78,6 +78,7 @@ const requestBlobSchema = z.object({
   }),
   query: z.object({
     fallback: zz.coercedObjectId().optional(),
+    format: z.enum(['eps', 'epsi', 'epsf', 'ps', 'mps', 'tif', 'tiff']).optional(),
   }),
 })
 
@@ -136,17 +137,16 @@ async function requestBlob(method, req, res) {
 const EPSTOPDF_TIMEOUT_MS = 40 * 1000
 
 /**
- * Converts an EPS blob to PDF with the TeX distribution's epstopdf, the same
- * converter LaTeX uses at compile time, so the preview matches the output.
- * Each request converts again; the browser caches the result by blob hash.
- * If very large EPS files make repeated conversions slow, cache by hash on disk.
+ * Converts a non-browser-native LaTeX graphic blob (EPS, PS, MPS, TIFF) to PDF
+ * so both File View and the Visual Editor can preview it with PDF.js.
  * @param {Request} req
  * @param {Response} res
  */
 async function getBlobAsPdf(req, res) {
-  const { params } = parseReq(req, requestBlobSchema)
+  const { params, query } = parseReq(req, requestBlobSchema)
   const { project_id: projectId, hash } = params
-  const etag = `${hash}-pdf`
+  const format = query.format ?? 'eps'
+  const etag = format === 'eps' ? `${hash}-pdf` : `${hash}-${format}-pdf`
   if (req.get('If-None-Match') === etag) {
     setBlobCacheHeaders(res, etag)
     return res.status(304).end()
@@ -164,38 +164,74 @@ async function getBlobAsPdf(req, res) {
   }
 
   const dir = await fsPromises.mkdtemp(
-    Path.join(settings.path.dumpFolder, 'eps-')
+    Path.join(settings.path.dumpFolder, 'img2pdf-')
   )
-  // stop converting once the browser has moved on to another file
   const closed = new AbortController()
   res.once('close', () => closed.abort())
+  const signal = AbortSignal.any([
+    closed.signal,
+    AbortSignal.timeout(EPSTOPDF_TIMEOUT_MS),
+  ])
+  const inputName = `input.${format}`
+  const inputPath = Path.join(dir, inputName)
+  const outputPath = Path.join(dir, 'output.pdf')
+
+  const tryConvert = async (cmd, args) => {
+    try {
+      const { code, output } = await runTool(cmd, args, dir, signal)
+      if (code === 0 && fs.existsSync(outputPath)) return { ok: true, output }
+      return { ok: false, code, output }
+    } catch (/** @type {any} */ err) {
+      return { ok: false, code: -1, output: err?.message ?? String(err) }
+    }
+  }
+
   try {
-    await pipeline(stream, fs.createWriteStream(Path.join(dir, 'input.eps')))
-    const { code, output } = await runTool(
-      'epstopdf',
-      ['--outfile=output.pdf', 'input.eps'],
-      dir,
-      AbortSignal.any([
-        closed.signal,
-        AbortSignal.timeout(EPSTOPDF_TIMEOUT_MS),
-      ])
-    )
+    await pipeline(stream, fs.createWriteStream(inputPath))
+    let result
+    if (format === 'tif' || format === 'tiff') {
+      result = await tryConvert('tiff2pdf', ['-o', 'output.pdf', inputName])
+      if (!result.ok && !closed.signal.aborted) {
+        result = await tryConvert('convert', [inputName, 'output.pdf'])
+      }
+    } else if (format === 'ps') {
+      result = await tryConvert('epstopdf', ['--outfile=output.pdf', inputName])
+      if (!result.ok && !closed.signal.aborted) {
+        const gsArgs = [
+          '-dSAFER',
+          '-dBATCH',
+          '-dNOPAUSE',
+          '-sDEVICE=pdfwrite',
+          '-sOutputFile=output.pdf',
+          inputName,
+        ]
+        result = await tryConvert('rungs', gsArgs)
+        if (!result.ok && !closed.signal.aborted) {
+          result = await tryConvert('gs', gsArgs)
+        }
+      }
+    } else {
+      result = await tryConvert('epstopdf', ['--outfile=output.pdf', inputName])
+    }
     if (closed.signal.aborted) return
-    if (code !== 0) {
-      logger.warn({ projectId, hash, code, output }, 'epstopdf failed')
+    if (!result.ok) {
+      logger.warn(
+        { projectId, hash, format, code: result.code, output: result.output },
+        'image-to-pdf preview conversion failed'
+      )
       return res.status(422).end()
     }
     res.setHeader('Content-Type', 'application/pdf')
     setBlobCacheHeaders(res, etag)
     try {
-      await pipeline(fs.createReadStream(Path.join(dir, 'output.pdf')), res)
+      await pipeline(fs.createReadStream(outputPath), res)
     } catch (/** @type {any} */ err) {
       if (!isPrematureClose(err)) throw err
     }
   } finally {
     await fsPromises
       .rm(dir, { recursive: true, force: true, maxRetries: 3 })
-      .catch(err => logger.warn({ err, dir }, 'EPS preview cleanup failed'))
+      .catch(err => logger.warn({ err, dir }, 'image preview cleanup failed'))
   }
 }
 

@@ -37,6 +37,10 @@ export class EditableGraphicsWidget extends GraphicsWidget {
       }
       return true
     }
+    if (this.pdfInstance) {
+      this.destroy()
+      this.destroyed = false
+    }
     this.renderGraphic(element, view)
     view.requestMeasure()
     return true

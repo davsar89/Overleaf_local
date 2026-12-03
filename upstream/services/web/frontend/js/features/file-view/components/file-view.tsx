@@ -24,7 +24,8 @@ import {
   type ZoomMode,
 } from '../util/zoom'
 
-const imageExtensions = ['png', 'jpg', 'jpeg', 'gif']
+const imageExtensions = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp']
+const convertibleToPdfExtensions = ['eps', 'epsi', 'epsf', 'ps', 'mps', 'tif', 'tiff']
 
 export default function FileView({ file }: { file: BinaryFile }) {
   const [contentLoading, setContentLoading] = useState(true)
@@ -43,9 +44,10 @@ export default function FileView({ file }: { file: BinaryFile }) {
 
   const isImageFile = !!extension && imageExtensions.includes(extension)
   const isPdfFile = extension === 'pdf'
-  // EPS is converted to PDF on the server by the TeX distribution's epstopdf
-  const isEpsFile = extension === 'eps'
-  const isZoomable = isImageFile || isPdfFile || isEpsFile
+  // EPS/PS/MPS/TIFF are converted to PDF on the server for preview
+  const isConvertedPdfFile =
+    !!extension && convertibleToPdfExtensions.includes(extension)
+  const isZoomable = isImageFile || isPdfFile || isConvertedPdfFile
   const isUnpreviewableFile = !isEditableTextFile && !isZoomable
   const blobUrl = `/project/${projectId}/blob/${file.hash}`
 
@@ -130,9 +132,9 @@ export default function FileView({ file }: { file: BinaryFile }) {
               onError={handleError}
             />
           )}
-          {(isPdfFile || isEpsFile) && (
+          {(isPdfFile || isConvertedPdfFile) && (
             <FileViewPdf
-              url={isEpsFile ? `${blobUrl}/pdf` : blobUrl}
+              url={isConvertedPdfFile ? `${blobUrl}/pdf?format=${extension}` : blobUrl}
               zoom={zoom}
               onLoad={handleLoad}
               onError={handleError}

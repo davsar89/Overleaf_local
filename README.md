@@ -38,7 +38,7 @@ Remaining conversion limits and manual workarounds: [REMAINING-LIMITATIONS.md](R
 ### Ubuntu 20.04 and newer (x64)
 
 ```bash
-sudo apt install ./local-overleaf-desktop_0.2.12_amd64.deb
+sudo apt install ./local-overleaf-desktop_0.2.13_amd64.deb
 ```
 
 Then open **Local Overleaf Desktop** from the applications menu, or run

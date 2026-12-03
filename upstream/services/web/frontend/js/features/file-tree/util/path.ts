@@ -1,8 +1,8 @@
-import { Folder } from '../../../../../types/folder'
-import { FileTreeEntity } from '../../../../../types/file-tree-entity'
-import { Doc } from '../../../../../types/doc'
-import { FileRef } from '../../../../../types/file-ref'
-import { PreviewPath } from '../../../../../types/preview-path'
+import type { Folder } from '../../../../../types/folder'
+import type { FileTreeEntity } from '../../../../../types/file-tree-entity'
+import type { Doc } from '../../../../../types/doc'
+import type { FileRef } from '../../../../../types/file-ref'
+import type { PreviewPath } from '../../../../../types/preview-path'
 
 type DocFindResult = {
   entity: Doc
@@ -103,31 +103,63 @@ export function findEntityByPath(
   return null
 }
 
+const LATEX_GRAPHIC_SUFFIXES = [
+  '',
+  '.pdf',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.mps',
+  '.eps',
+  '.epsi',
+  '.epsf',
+  '.ps',
+  '.svg',
+  '.tif',
+  '.tiff',
+  '.gif',
+  '.bmp',
+  '.webp',
+]
+
+function findFileRefCaseInsensitive(
+  folder: Folder,
+  path: string
+): FileRefFindResult | null {
+  const exact = findEntityByPath(folder, path)
+  if (exact?.type === 'fileRef') return exact
+  const slash = path.lastIndexOf('/')
+  const dir = slash >= 0 ? path.slice(0, slash) : ''
+  const target = (slash >= 0 ? path.slice(slash + 1) : path).toLowerCase()
+  const parent = dir ? findEntityByPath(folder, dir) : { entity: folder, type: 'folder' as const }
+  if (parent?.type !== 'folder') return null
+  const match = parent.entity.fileRefs.find(f => f.name.toLowerCase() === target)
+  return match ? { entity: match, type: 'fileRef' } : null
+}
+
 export function previewByPath(
   folder: Folder,
   projectId: string,
-  path: string
+  path: string,
+  searchPaths: string[] = []
 ): PreviewPath | null {
-  for (const suffix of [
-    '',
-    '.png',
-    '.jpg',
-    '.jpeg',
-    '.pdf',
-    '.svg',
-    '.PNG',
-    '.JPG',
-    '.JPEG',
-    '.PDF',
-    '.SVG',
-  ]) {
-    const result = findEntityByPath(folder, path + suffix)
+  const cleaned = path.trim().replace(/^\.\//, '')
+  const candidates = [cleaned]
+  for (const dir of searchPaths) {
+    const prefix = dir.trim().replace(/^\.\//, '').replace(/\/+$/, '')
+    if (prefix) candidates.push(`${prefix}/${cleaned}`)
+  }
 
-    if (result?.type === 'fileRef') {
-      const { name, hash } = result.entity
-      const extension = name.slice(name.lastIndexOf('.') + 1)
-      const url = `/project/${projectId}/blob/${hash}`
-      return { url, extension }
+  for (const candidate of candidates) {
+    for (const suffix of LATEX_GRAPHIC_SUFFIXES) {
+      const result = findFileRefCaseInsensitive(folder, candidate + suffix)
+      if (result) {
+        const { name, hash } = result.entity
+        const dot = name.lastIndexOf('.')
+        const extension = dot >= 0 ? name.slice(dot + 1) : ''
+        const url = `/project/${projectId}/blob/${hash}`
+        return { url, extension }
+      }
     }
   }
   return null

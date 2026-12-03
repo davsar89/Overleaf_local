@@ -6,7 +6,10 @@ import {
 } from '@codemirror/state'
 import { PreviewPath } from '../../../../../types/preview-path'
 
-export type PreviewByPath = (path: string) => PreviewPath | null
+export type PreviewByPath = (
+  path: string,
+  searchPaths?: string[]
+) => PreviewPath | null
 
 const previewByPathConf = new Compartment()
 

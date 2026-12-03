@@ -7,6 +7,32 @@ import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api'
 import { previewByPathFacet } from '../../file-preview'
 import { pdfDestroyLock } from '../utils/pdf-destroy-lock'
 
+const PDF_CONVERTIBLE_EXTENSIONS = new Set([
+  'eps',
+  'epsi',
+  'epsf',
+  'ps',
+  'mps',
+  'tif',
+  'tiff',
+])
+
+const MAX_CANVAS_SIDE = 2400
+
+function extractGraphicsPaths(view: EditorView): string[] {
+  const head = view.state.doc.sliceString(0, Math.min(view.state.doc.length, 16384))
+  const bodyIdx = head.indexOf('\\begin{document}')
+  const preamble = bodyIdx >= 0 ? head.slice(0, bodyIdx) : head
+  const paths: string[] = []
+  for (const match of preamble.matchAll(/\\graphicspath\s*\{((?:\s*\{[^{}]*\})+)\s*\}/g)) {
+    for (const entry of match[1].matchAll(/\{([^{}]+)\}/g)) {
+      const dir = entry[1].trim()
+      if (dir) paths.push(dir)
+    }
+  }
+  return paths
+}
+
 function schedulePdfDestroy(pdf: PDFDocumentProxy) {
   pdfDestroyLock.schedule(() =>
     pdf.destroy().catch(() => {
@@ -103,7 +129,10 @@ export class GraphicsWidget extends WidgetType {
   renderGraphic(element: HTMLElement, view: EditorView) {
     element.textContent = '' // ensure the element is empty
 
-    const preview = view.state.facet(previewByPathFacet)(this.filePath)
+    const preview = view.state.facet(previewByPathFacet)(
+      this.filePath,
+      extractGraphicsPaths(view)
+    )
     element.dataset.filepath = this.filePath
     element.dataset.width = this.figureData?.width?.toString()
 
@@ -116,29 +145,27 @@ export class GraphicsWidget extends WidgetType {
       return
     }
 
-    switch (preview.extension) {
-      case 'pdf':
-      case 'PDF':
-        {
-          const canvas = document.createElement('canvas')
-          canvas.classList.add('ol-cm-graphics')
-          this.renderPDF(view, canvas, preview.url).catch(err => {
-            if (!this.destroyed) {
-              debugConsole.error('Failed to render PDF graphics widget', err)
-            }
-          })
-          element.append(canvas)
+    const ext = preview.extension.toLowerCase()
+    if (ext === 'pdf' || PDF_CONVERTIBLE_EXTENSIONS.has(ext)) {
+      const wrapper = document.createElement('div')
+      const canvas = document.createElement('canvas')
+      canvas.classList.add('ol-cm-graphics', 'ol-cm-graphics-loading')
+      const pdfUrl =
+        ext === 'pdf' ? preview.url : `${preview.url}/pdf?format=${ext}`
+      wrapper.append(canvas)
+      element.append(wrapper)
+      this.renderPDF(view, canvas, pdfUrl).catch(err => {
+        if (!this.destroyed) {
+          debugConsole.error('Failed to render PDF/converted graphics widget', err)
+          wrapper.replaceChildren(this.createErrorElement(view))
+          this.height = wrapper.clientHeight
+          view.requestMeasure()
         }
-        break
-
-      case 'svg':
-      case 'SVG':
-        element.append(this.createSvgImage(view, preview.url))
-        break
-
-      default:
-        element.append(this.createImage(view, preview.url))
-        break
+      })
+    } else if (ext === 'svg') {
+      element.append(this.createSvgImage(view, preview.url))
+    } else {
+      element.append(this.createImage(view, preview.url))
     }
   }
 
@@ -292,17 +319,26 @@ export class GraphicsWidget extends WidgetType {
       return
     }
 
-    const viewport = page.getViewport({ scale: 1 })
-    canvas.width = viewport.width
-    canvas.height = viewport.height
+    const baseViewport = page.getViewport({ scale: 1 })
+    const desiredScale = Math.min(Math.max(window.devicePixelRatio || 1, 2), 3)
+    const maxDim = Math.max(baseViewport.width, baseViewport.height, 1)
+    const scale = Math.min(desiredScale, MAX_CANVAS_SIDE / maxDim)
+    const viewport = page.getViewport({ scale })
+    canvas.width = Math.round(viewport.width)
+    canvas.height = Math.round(viewport.height)
     const width = this.getFigureWidth()
-    canvas.style.width = width
-    canvas.style.maxWidth = width
-    page.render({
+    canvas.style.width = width || `${Math.round(baseViewport.width)}px`
+    canvas.style.maxWidth = width || '100%'
+    canvas.style.height = 'auto'
+    await page.render({
       canvasContext: canvas.getContext('2d')!,
       viewport,
-    })
-    this.height = viewport.height
+    }).promise
+    if (this.destroyed) {
+      return
+    }
+    canvas.classList.remove('ol-cm-graphics-loading')
+    this.height = canvas.clientHeight || baseViewport.height
     view.requestMeasure()
   }
 }

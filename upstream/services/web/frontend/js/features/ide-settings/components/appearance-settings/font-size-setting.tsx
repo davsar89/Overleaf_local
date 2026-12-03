@@ -1,9 +1,9 @@
 import { useProjectSettingsContext } from '@/features/ide-settings/context/project-settings-context'
+import { FONT_SIZES } from '@/features/ide-settings/utils/font-size-steps'
 import { useTranslation } from 'react-i18next'
 import DropdownSetting from '../dropdown-setting'
 
-const sizes = [10, 11, 12, 13, 14, 16, 18, 20, 22, 24]
-const options = sizes.map(size => ({
+const options = FONT_SIZES.map(size => ({
   value: size,
   label: `${size}px`,
 }))

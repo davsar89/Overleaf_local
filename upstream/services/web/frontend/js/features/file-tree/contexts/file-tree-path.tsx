@@ -14,7 +14,7 @@ import { PreviewPath } from '../../../../../types/preview-path'
 type FileTreePathContextValue = {
   pathInFolder: (id: string) => string | null
   findEntityByPath: (path: string) => FindResult | null
-  previewByPath: (path: string) => PreviewPath | null
+  previewByPath: (path: string, searchPaths?: string[]) => PreviewPath | null
   dirname: (id: string) => string | null
 }
 
@@ -45,9 +45,9 @@ export const FileTreePathProvider: FC<React.PropsWithChildren> = ({
   )
 
   const previewByPathInFileTree = useCallback(
-    (path: string) => {
+    (path: string, searchPaths?: string[]) => {
       if (!fileTreeData) return null
-      return previewByPath(fileTreeData, projectId, path)
+      return previewByPath(fileTreeData, projectId, path, searchPaths)
     },
     [fileTreeData, projectId]
   )

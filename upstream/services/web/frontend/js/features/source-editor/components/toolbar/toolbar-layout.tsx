@@ -14,6 +14,7 @@ import importOverleafModules from '../../../../../macros/import-overleaf-module.
 import { useFeatureFlag } from '@/shared/context/split-test-context'
 import useIsNetworkStalled from '@/features/ide-react/hooks/use-is-network-stalled'
 import DownloadFileButton from './download-file-button'
+import { FontSizeControls } from './font-size-controls'
 
 type ToolbarLayoutProps = {
   children: ReactNode
@@ -87,6 +88,7 @@ function Right({
   return (
     <div className="ol-toolbar-layout-right">
       {networkIsStalled && <DownloadFileButton />}
+      <FontSizeControls />
       {!visualPreviewEnabled && <EditorSwitch />}
       {/* trackChangesVisible controls provider/UI availability; trackChanges
           (checked inside the switcher) controls the actual feature entitlement.
