@@ -1,5 +1,38 @@
 # Validation record
 
+## 0.2.16: the Windows installer built on Windows again; 0.2.15 withdrawn (2026-12-04)
+
+- **The report:** the Windows installer of release 0.2.15 was broken (the user). It had been
+  built on Linux by `scripts/build-windows-from-release.mjs` (Wine, with the runtime and native
+  addons taken from 0.2.10's installer), so 0.2.13 to 0.2.15 had never been built or run on
+  Windows. The v0.2.15 release was deleted (its tag is kept).
+- **Changes:** that script now refuses to run and `npm run dist:win:wine` is gone. README,
+  AGENTS.md and a new CLAUDE.md (which imports AGENTS.md) say the Windows installer is built
+  on Windows only. The app is 0.2.15's, rebuilt as 0.2.16.
+- **Checks**, from commit 3e24d49:
+  - Windows, this PC: `npm test`: 155 passed, 0 skipped (the Windows installer test ran).
+    `npm run build:frontend`, then `npm run dist`.
+  - The installer replaced the broken 0.2.15 installed here (silent setup: 170 s). On a fresh
+    profile, the installed app passed the HTTP check (23 steps), check-main-document,
+    check-folder and check-git (Git for Windows). The real profile then opened on the project
+    list (ready in 45 s).
+  - `bash scripts/build-deb.sh`, then `OVERLEAF_BASELINE_DEB=dist/local-overleaf-desktop_0.2.10_amd64.deb
+    bash scripts/check-deb.sh ubuntu:20.04 ubuntu:22.04 ubuntu:24.04 ubuntu:26.04`: passed on
+    20.04, 22.04 and 24.04. On each: the real 0.2.10 to 0.2.16 upgrade keeping the project and
+    its main document, the HTTP check (23 steps), main document, folder and Git checks, the TeX
+    checks (17 ok, 0 failed), same-version, running and downgrade guards, and the window.
+  - On 26.04 the first run failed before 0.2.16 was installed: the 0.2.10 baseline's chat
+    service gave up on MongoDB after 30 s (databases 31 s, migrations 84 s; the PC had about
+    8 GB of RAM free). Run again alone, 26.04 passed everything above.
+    `dist/deb-window-ubuntu-26-04.png` was checked by eye.
+- **Installers:**
+  - `Local Overleaf Desktop Setup 0.2.16.exe`: 1,112,559,752 bytes, SHA-256
+    `c81d8c156c49ee2ed5e1d0ac7cf495cf3cbece417ff8da191541395978efbe98`.
+  - `local-overleaf-desktop_0.2.16_amd64.deb`: 1,512,214,702 bytes, SHA-256
+    `8305a0944223066440561156a5181ac0e7b6f01514ad9ffeae7fbf520a37b1e1`.
+  - Both hold the source as a Git bundle of the public history only (heads: 3e24d49,
+    origin/master, tags v0.2.10 and v0.2.15), with no uncommitted edits.
+
 ## 0.2.12: PDF right-click Copy, word- and sentence-accurate PDF-to-code jump, and README screenshot (2026-12-01)
 
 - **PDF right-click Copy** (`pdf-context-menu.tsx`, `pdf-js-viewer.tsx`):
