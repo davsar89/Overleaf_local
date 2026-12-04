@@ -17,7 +17,6 @@
     "build:frontend": "node scripts/build-frontend.mjs",
     "pack": "npm run stage && electron-builder --win --dir",
     "dist": "node scripts/build-windows.mjs",
-    "dist:win:wine": "node scripts/build-windows-from-release.mjs",
     "dist:linux": "npm run stage && USE_HARD_LINKS=true electron-builder --linux deb"
   },
   "devDependencies": {

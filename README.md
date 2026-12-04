@@ -158,6 +158,9 @@ rest at fixed versions and check each download.
 
 ### Windows installer (.exe)
 
+**Build it on Windows only.** A Windows installer built on Linux (with Wine, from an older
+release's runtime) is broken: 0.2.15's was, and that release was withdrawn.
+
 Needs Windows x64, Git, PowerShell 7, Visual Studio C++ Build Tools and Python (for the
 native Node packages), about 20 GB free and 30 minutes. Keep the checkout's path short (under
 about 50 characters): the build's deepest files come close to Windows' 260-character limit.
