@@ -1,3 +1,5 @@
+// BROKEN: installers built by this script do not work (0.2.15, 2026-12-04). See AGENTS.md:
+// build the Windows installer on Windows only, with `npm run dist`.
 // Builds the Windows NSIS installer on Linux (via Wine) by reusing the Windows
 // runtime/ and win32-x64 native Yarn addons from a previous Windows release.
 // Valid whenever JS/TS/config/scripts changed without adding new native deps or TeX packages.
